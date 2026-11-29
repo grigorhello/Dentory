@@ -21,6 +21,22 @@ Only `worker.js` needs a redeploy. A thread does it with the Cloudflare connecto
 
 The hostnames are Worker custom domains (`PUT /accounts/{account_id}/workers/domains`), which create the DNS records and certificates themselves. The zone's other records (Resend's `send`, `rsend`, `resend._domainkey`, and the Email Routing MX and TXT records) are independent of the Worker.
 
+## Outreach tracking
+
+Lucy's outreach emails give each clinic a random code (6 to 12 lowercase letters and digits, no personal data). The Worker counts, per code, in the KV namespace bound as `OUTREACH` (key `c:<code>`, a JSON object of event lists, at most 25 entries each):
+
+| Route | Event | Then |
+|---|---|---|
+| `GET /d/<code>` | `demo`, with `bot: true` when the user agent looks like a mail scanner | 302 to `/demo?c=<code>` |
+| `GET /b/<code>` | `book`, same bot flag | 302 to `https://cal.com/dentory/demo?metadata[clinic]=<code>` |
+| `POST /o/play` (body: the code) | `play`, sent once by `site/demo.html` when the video starts | 204 |
+| `POST /o/event` (JSON `{code, event}`) | `sent1`..`sent4`, `replied`, `stopped`, `bounced`, sent by the outreach script on the Mac | 204, or 400 for anything else |
+| `POST /o/cal` (Cal.com webhook, `BOOKING_CREATED`) | `booked`, from the booking's `metadata.clinic` | 204 |
+
+The write routes take no key on purpose: no secret has to live on the Mac or in the Worker, codes are random, only the events above are accepted, and the worst a stranger can do is add noise to the counts. Without the `OUTREACH` binding the routes still redirect and record nothing. The funnel is read from KV through the Cloudflare API (`GET /accounts/{account_id}/storage/kv/namespaces/{id}/values/c:<code>`).
+
+The deploy metadata then also carries `{ "type": "kv_namespace", "name": "OUTREACH", "namespace_id": "31af2eccabc643aaaa9914c7d897cb82" }` (namespace `dentory-outreach`).
+
 ## Testing locally
 
 `node --test cloudflare/dentory-web/worker.test.mjs` checks the byte ranges and file types without the network.

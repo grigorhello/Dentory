@@ -86,17 +86,89 @@ async function video(request, upstream, headers) {
   return new Response(head ? null : body.slice(range.start, range.end + 1), { status: 206, headers });
 }
 
+// Outreach tracking (2026-11-29): each clinic in Lucy's outreach emails gets a code.
+// /d/<code> opens the demo, /b/<code> the booking page, and both are counted per code
+// in the OUTREACH KV namespace, together with what the Mac sender reports (sent,
+// replied, stopped, bounced), video plays from the demo page and Cal.com bookings.
+// Codes are random and carry no personal data; nothing here identifies a person.
+export const CODE = /^[a-z0-9]{6,12}$/;
+const BOOKING = "https://cal.com/dentory/demo";
+const SENDER_EVENTS = new Set(["sent1", "sent2", "sent3", "sent4", "replied", "stopped", "bounced"]);
+const MAX_PER_EVENT = 25;
+
+// Mail scanners open links before people do; their visits are kept but marked.
+export function isBot(ua) {
+  return !ua || /bot|crawl|spider|preview|scanner|safelinks|proofpoint|mimecast|barracuda|python|curl|wget|headless|go-http|java\//i.test(ua);
+}
+
+export async function record(env, code, event, ua) {
+  if (!env.OUTREACH || !CODE.test(code || "")) return;
+  const key = `c:${code}`;
+  const cur = JSON.parse((await env.OUTREACH.get(key)) || "{}");
+  const list = cur[event] || [];
+  list.push(ua === undefined ? Date.now() : { t: Date.now(), bot: isBot(ua) });
+  cur[event] = list.slice(-MAX_PER_EVENT);
+  await env.OUTREACH.put(key, JSON.stringify(cur));
+}
+
+// The code a Cal.com webhook carries: the booking link passes metadata[clinic].
+export function calCode(body) {
+  const p = (body && body.payload) || {};
+  const c = (p.metadata && p.metadata.clinic) || (p.responses && p.responses.clinic && p.responses.clinic.value) || "";
+  return String(c).toLowerCase();
+}
+
+async function outreach(request, url, env, ctx) {
+  const parts = url.pathname.split("/").filter(Boolean);
+  const later = (promise) => (ctx && ctx.waitUntil ? ctx.waitUntil(promise) : promise);
+  if (request.method === "GET" && parts.length === 2 && (parts[0] === "d" || parts[0] === "b")) {
+    const code = parts[1].toLowerCase();
+    if (!CODE.test(code)) return Response.redirect(`${url.origin}${parts[0] === "d" ? "/demo" : "/"}`, 302);
+    later(record(env, code, parts[0] === "d" ? "demo" : "book", request.headers.get("user-agent") || ""));
+    const to = parts[0] === "d" ? `${url.origin}/demo?c=${code}` : `${BOOKING}?metadata%5Bclinic%5D=${code}`;
+    return new Response(null, { status: 302, headers: { location: to, "cache-control": "no-store" } });
+  }
+  if (request.method !== "POST" || parts[0] !== "o" || parts.length !== 2) return null;
+  const text = (await request.text()).slice(0, 20000);
+  if (parts[1] === "play") {
+    await record(env, text.trim().toLowerCase(), "play", request.headers.get("user-agent") || "");
+    return new Response(null, { status: 204 });
+  }
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return new Response(null, { status: 400 });
+  }
+  if (parts[1] === "event") {
+    const code = String(body.code || "").toLowerCase();
+    if (!CODE.test(code) || !SENDER_EVENTS.has(body.event)) return new Response(null, { status: 400 });
+    await record(env, code, body.event);
+    return new Response(null, { status: 204 });
+  }
+  if (parts[1] === "cal") {
+    const code = calCode(body);
+    if (CODE.test(code) && /BOOKING_CREATED/.test(String(body.triggerEvent || ""))) await record(env, code, "booked");
+    return new Response(null, { status: 204 });
+  }
+  return new Response(null, { status: 404 });
+}
+
 function page(status, title, text) {
   const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Dentory · ${title}</title><style>body{font-family:Inter,system-ui,sans-serif;color:#1c1b1a;background:#fffefb;max-width:720px;margin:0 auto;padding:24px;line-height:1.5}a{color:#2457f5}</style></head><body><p><a href="https://dentory.ca/">Dentory</a></p><h1>${title}</h1><p>${text}</p></body></html>`;
   return new Response(body, { status, headers: { "content-type": TYPES.html, "cache-control": "no-store" } });
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    const r = route(url.hostname, url.pathname);
+    if (!r.redirect && r.folder === "site") {
+      const tracked = await outreach(request, url, env, ctx);
+      if (tracked) return tracked;
+    }
     if (request.method !== "GET" && request.method !== "HEAD") return new Response(null, { status: 405, headers: { allow: "GET, HEAD" } });
 
-    const r = route(url.hostname, url.pathname);
     if (r.redirect) return Response.redirect(r.redirect + url.search, 301);
 
     const prefix = url.pathname.slice(0, url.pathname.length - r.path.length);
