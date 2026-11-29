@@ -76,6 +76,15 @@ footer{padding:30px 0;color:var(--muted);font-size:.9rem;border-top:1px solid va
 <script>
 (function () {
   var v = document.getElementById("demo");
+  // Outreach emails link /d/<code>, which lands here as /demo?c=<code>: keep the
+  // code on the booking buttons and count the first play of the video for it.
+  var c = (new URLSearchParams(location.search).get("c") || "").toLowerCase();
+  if (/^[a-z0-9]{6,12}$/.test(c)) {
+    document.querySelectorAll('a[href="https://cal.com/dentory/demo"]').forEach(function (a) { a.href = "/b/" + c; });
+    v.addEventListener("play", function () {
+      if (navigator.sendBeacon) navigator.sendBeacon("/o/play", c);
+    }, { once: true });
+  }
   document.querySelectorAll(".chapters button").forEach(function (b) {
     b.addEventListener("click", function () {
       v.currentTime = Number(b.getAttribute("data-t"));

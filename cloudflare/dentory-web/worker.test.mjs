@@ -43,3 +43,48 @@ test("video is served whole or by range", async () => {
     globalThis.fetch = realFetch;
   }
 });
+
+// Outreach tracking: a KV stand-in that keeps values in a Map.
+function kv() {
+  const m = new Map();
+  return { m, get: async (k) => (m.has(k) ? m.get(k) : null), put: async (k, v) => void m.set(k, v) };
+}
+const human = { "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148" };
+
+test("demo and booking links count per clinic code and redirect", async () => {
+  const OUTREACH = kv();
+  let r = await worker.fetch(new Request("https://dentory.ca/d/k3x9q2", { headers: human }), { OUTREACH });
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.get("location"), "https://dentory.ca/demo?c=k3x9q2");
+  r = await worker.fetch(new Request("https://dentory.ca/b/K3X9Q2", { headers: { "user-agent": "Mimecast URL scanner" } }), { OUTREACH });
+  assert.equal(r.headers.get("location"), "https://cal.com/dentory/demo?metadata%5Bclinic%5D=k3x9q2");
+  const saved = JSON.parse(OUTREACH.m.get("c:k3x9q2"));
+  assert.equal(saved.demo[0].bot, false);
+  assert.equal(saved.book[0].bot, true);
+  r = await worker.fetch(new Request("https://dentory.ca/d/no!"), { OUTREACH });
+  assert.equal(r.headers.get("location"), "https://dentory.ca/demo");
+  assert.equal(OUTREACH.m.size, 1);
+});
+
+test("sender events, video plays and Cal.com bookings are recorded", async () => {
+  const OUTREACH = kv();
+  const post = (path, body) => worker.fetch(new Request(`https://dentory.ca${path}`, { method: "POST", body, headers: human }), { OUTREACH });
+  assert.equal((await post("/o/event", JSON.stringify({ code: "abc123", event: "sent1" }))).status, 204);
+  assert.equal((await post("/o/event", JSON.stringify({ code: "abc123", event: "hacked" }))).status, 400);
+  assert.equal((await post("/o/event", "not json")).status, 400);
+  assert.equal((await post("/o/play", "abc123")).status, 204);
+  const cal = { triggerEvent: "BOOKING_CREATED", payload: { metadata: { clinic: "abc123" } } };
+  assert.equal((await post("/o/cal", JSON.stringify(cal))).status, 204);
+  const saved = JSON.parse(OUTREACH.m.get("c:abc123"));
+  assert.equal(saved.sent1.length, 1);
+  assert.equal(saved.play.length, 1);
+  assert.equal(saved.booked.length, 1);
+  assert.equal(saved.hacked, undefined);
+});
+
+test("other POSTs are still refused and pages still load without KV", async () => {
+  const r = await worker.fetch(new Request("https://dentory.ca/privacy", { method: "POST", body: "x" }), {});
+  assert.equal(r.status, 405);
+  const d = await worker.fetch(new Request("https://dentory.ca/d/k3x9q2"), {});
+  assert.equal(d.status, 302);
+});
