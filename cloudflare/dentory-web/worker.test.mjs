@@ -76,6 +76,9 @@ test("sender events, video plays and Cal.com bookings are recorded", async () =>
   assert.equal((await post("/o/play", "abc123 50")).status, 204);
   assert.equal((await post("/o/play", "abc123 100")).status, 204);
   assert.equal((await post("/o/play", "abc123 33")).status, 204);
+  assert.equal((await post("/o/play", "  ABC123   75 ")).status, 204);
+  assert.equal((await post("/o/play", "abc123 25 junk")).status, 204);
+  assert.equal((await post("/o/play", "no! 25")).status, 204);
   const cal = { triggerEvent: "BOOKING_CREATED", payload: { metadata: { clinic: "abc123" } } };
   assert.equal((await post("/o/cal", JSON.stringify(cal))).status, 204);
   const saved = JSON.parse(OUTREACH.m.get("c:abc123"));
@@ -84,9 +87,14 @@ test("sender events, video plays and Cal.com bookings are recorded", async () =>
   assert.equal(saved.w50.length, 1);
   assert.equal(saved.w100.length, 1);
   assert.equal(saved.w33, undefined);
+  assert.equal(saved.w75.length, 1);
+  assert.equal(saved.w25, undefined);
   assert.equal(saved.booked.length, 1);
   assert.equal(saved.hacked, undefined);
 });
+// Writes for one code are read-modify-write, so the demo page sends one beacon at a
+// time (its marks are seconds apart); beacons from separate page views can still
+// collide and lose one, which the funnel accepts.
 
 test("other POSTs are still refused and pages still load without KV", async () => {
   const r = await worker.fetch(new Request("https://dentory.ca/privacy", { method: "POST", body: "x" }), {});

@@ -29,11 +29,11 @@ Lucy's outreach emails give each clinic a random code (6 to 12 lowercase letters
 |---|---|---|
 | `GET /d/<code>` | `demo`, with `bot: true` when the user agent looks like a mail scanner | 302 to `/demo?c=<code>` |
 | `GET /b/<code>` | `book`, same bot flag | 302 to `https://cal.com/dentory/demo?metadata[clinic]=<code>` |
-| `POST /o/play` (body: the code, or the code, a space and `25`, `50`, `75` or `100`) | `play` when the video starts, `w25`..`w100` as it reaches each share of its length, each sent once per page view by `site/demo.html` | 204 |
+| `POST /o/play` (body: the code, or the code, a space and `25`, `50`, `75` or `100`) | `play` when the video starts, `w25`..`w100` as that share of it has actually played (skipped parts do not count; 100 at 95 percent), each sent once per page view by `site/demo.html`, so a reload counts again | 204 |
 | `POST /o/event` (JSON `{code, event}`) | `sent1`..`sent4`, `replied`, `stopped`, `bounced`, sent by the outreach script on the Mac | 204, or 400 for anything else |
 | `POST /o/cal` (Cal.com webhook, `BOOKING_CREATED`) | `booked`, from the booking's `metadata.clinic` | 204 |
 
-The write routes take no key on purpose: no secret has to live on the Mac or in the Worker, codes are random, only the events above are accepted, and the worst a stranger can do is add noise to the counts. Without the `OUTREACH` binding the routes still redirect and record nothing. The funnel is read from KV through the Cloudflare API (`GET /accounts/{account_id}/storage/kv/namespaces/{id}/values/c:<code>`).
+Each write reads, changes and writes back the code's key, so two events for one code in the same moment can lose one; the demo page sends one beacon at a time, and at outreach volumes the rare loss is accepted. The write routes take no key on purpose: no secret has to live on the Mac or in the Worker, codes are random, only the events above are accepted, and the worst a stranger can do is add noise to the counts. Without the `OUTREACH` binding the routes still redirect and record nothing. The funnel is read from KV through the Cloudflare API (`GET /accounts/{account_id}/storage/kv/namespaces/{id}/values/c:<code>`).
 
 The deploy metadata then also carries `{ "type": "kv_namespace", "name": "OUTREACH", "namespace_id": "31af2eccabc643aaaa9914c7d897cb82" }` (namespace `dentory-outreach`).
 

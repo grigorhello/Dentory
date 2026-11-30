@@ -133,8 +133,9 @@ async function outreach(request, url, env, ctx) {
   const text = (await request.text()).slice(0, 20000);
   if (parts[1] === "play") {
     // "<code>" when the video starts, "<code> 25|50|75|100" as it reaches each mark.
-    const [code, mark] = text.trim().toLowerCase().split(/\s+/);
-    const event = mark === undefined ? "play" : WATCH_MARKS.has(mark) ? `w${mark}` : null;
+    const words = text.trim().toLowerCase().split(/\s+/);
+    const [code, mark] = words;
+    const event = words.length === 1 ? "play" : words.length === 2 && WATCH_MARKS.has(mark) ? `w${mark}` : null;
     if (event) await record(env, code, event, request.headers.get("user-agent") || "");
     return new Response(null, { status: 204 });
   }
