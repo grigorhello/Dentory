@@ -77,13 +77,27 @@ footer{padding:30px 0;color:var(--muted);font-size:.9rem;border-top:1px solid va
 (function () {
   var v = document.getElementById("demo");
   // Outreach emails link /d/<code>, which lands here as /demo?c=<code>: keep the
-  // code on the booking buttons and count the first play of the video for it.
+  // code on the booking buttons, and count for it the first play of the video and
+  // how much of it was really watched (25, 50, 75 and 100 percent, each once).
+  // Only time that played counts: a chapter click or a drag of the scrubber does not.
   var c = (new URLSearchParams(location.search).get("c") || "").toLowerCase();
   if (/^[a-z0-9]{6,12}$/.test(c)) {
     document.querySelectorAll('a[href="https://cal.com/dentory/demo"]').forEach(function (a) { a.href = "/b/" + c; });
-    v.addEventListener("play", function () {
-      if (navigator.sendBeacon) navigator.sendBeacon("/o/play", c);
-    }, { once: true });
+    var send = function (body) { if (navigator.sendBeacon) navigator.sendBeacon("/o/play", body); };
+    v.addEventListener("play", function () { send(c); }, { once: true });
+    var marks = [25, 50, 75, 100];
+    var watched = 0;
+    var last = null;
+    v.addEventListener("seeking", function () { last = null; });
+    v.addEventListener("timeupdate", function () {
+      var t = v.currentTime;
+      if (last !== null && !v.seeking && t > last && t - last < 1.5) watched += t - last;
+      last = t;
+      if (!v.duration || !marks.length) return;
+      // 100 percent once 95 percent of it played, since the last frames rarely report.
+      var pct = 100 * watched / v.duration;
+      if (pct >= (marks[0] === 100 ? 95 : marks[0])) send(c + " " + marks.shift());
+    });
   }
   document.querySelectorAll(".chapters button").forEach(function (b) {
     b.addEventListener("click", function () {
