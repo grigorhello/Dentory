@@ -29,7 +29,7 @@ Lucy's outreach emails give each clinic a random code (6 to 12 lowercase letters
 |---|---|---|
 | `GET /d/<code>` | `demo`, with `bot: true` when the user agent looks like a mail scanner | 302 to `/demo?c=<code>` |
 | `GET /b/<code>` | `book`, same bot flag | 302 to `https://cal.com/dentory/demo?metadata[clinic]=<code>` |
-| `POST /o/play` (body: the code) | `play`, sent once by `site/demo.html` when the video starts | 204 |
+| `POST /o/play` (body: the code, or the code, a space and `25`, `50`, `75` or `100`) | `play` when the video starts, `w25`..`w100` as it reaches each share of its length, each sent once per page view by `site/demo.html` | 204 |
 | `POST /o/event` (JSON `{code, event}`) | `sent1`..`sent4`, `replied`, `stopped`, `bounced`, sent by the outreach script on the Mac | 204, or 400 for anything else |
 | `POST /o/cal` (Cal.com webhook, `BOOKING_CREATED`) | `booked`, from the booking's `metadata.clinic` | 204 |
 

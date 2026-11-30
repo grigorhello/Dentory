@@ -95,6 +95,7 @@ export const CODE = /^[a-z0-9]{6,12}$/;
 const BOOKING = "https://cal.com/dentory/demo";
 const SENDER_EVENTS = new Set(["sent1", "sent2", "sent3", "sent4", "replied", "stopped", "bounced"]);
 const MAX_PER_EVENT = 25;
+const WATCH_MARKS = new Set(["25", "50", "75", "100"]);
 
 // Mail scanners open links before people do; their visits are kept but marked.
 export function isBot(ua) {
@@ -131,7 +132,10 @@ async function outreach(request, url, env, ctx) {
   if (request.method !== "POST" || parts[0] !== "o" || parts.length !== 2) return null;
   const text = (await request.text()).slice(0, 20000);
   if (parts[1] === "play") {
-    await record(env, text.trim().toLowerCase(), "play", request.headers.get("user-agent") || "");
+    // "<code>" when the video starts, "<code> 25|50|75|100" as it reaches each mark.
+    const [code, mark] = text.trim().toLowerCase().split(/\s+/);
+    const event = mark === undefined ? "play" : WATCH_MARKS.has(mark) ? `w${mark}` : null;
+    if (event) await record(env, code, event, request.headers.get("user-agent") || "");
     return new Response(null, { status: 204 });
   }
   let body;
