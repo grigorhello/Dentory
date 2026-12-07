@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dentory · See it in use</title>
-<meta name="description" content="68 seconds of Dentory on an iPhone: an assistant starts a procedure and the supplies come off stock, then a delivery is received from a photo of the supplier's invoice.">
+<meta name="description" content="65 seconds of Dentory on an iPhone: an assistant starts a procedure and the supplies come off stock, then a delivery is received from a photo of the supplier's invoice.">
 <meta property="og:title" content="Dentory · See it in use">
-<meta property="og:description" content="68 seconds on an iPhone: Start procedure, then Receive delivery from an invoice photo.">
-<meta property="og:image" content="https://dentory.ca/media/demo-poster.jpg">
+<meta property="og:description" content="65 seconds on an iPhone: Start procedure, then Receive delivery from an invoice photo.">
+<meta property="og:image" content="https://dentory.ca/media/demo-v3-poster.jpg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -28,7 +28,7 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;pa
 .demo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px;align-items:center;padding:24px 0 56px}
 .lead{font-size:1.15rem;color:var(--muted)}
 .player{display:flex;justify-content:center}
-video{display:block;width:100%;max-width:360px;max-height:82vh;aspect-ratio:720/1560;object-fit:contain;background:var(--card);border-radius:28px;box-shadow:0 20px 60px rgba(28,27,26,.12)}
+video{display:block;width:100%;max-width:360px;max-height:82vh;aspect-ratio:720/1280;object-fit:contain;background:var(--card);border-radius:28px;box-shadow:0 20px 60px rgba(28,27,26,.12)}
 .chapters{list-style:none;padding:0;margin:0 0 28px;display:grid;gap:10px}
 .chapters button{all:unset;box-sizing:border-box;display:grid;grid-template-columns:3.2em 1fr;gap:4px 12px;width:100%;padding:14px 16px;background:var(--card);border-radius:16px;cursor:pointer}
 .chapters button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
@@ -49,16 +49,16 @@ footer{padding:30px 0;color:var(--muted);font-size:.9rem;border-top:1px solid va
 
 <main class="demo">
   <div class="player">
-    <video id="demo" src="/media/demo.mp4" poster="/media/demo-poster.jpg" width="720" height="1560" controls playsinline muted preload="metadata" aria-label="Dentory on an iPhone: Start procedure, then Receive delivery from an invoice photo"></video>
+    <video id="demo" src="/media/demo-v3.mp4" poster="/media/demo-v3-poster.jpg" width="720" height="1280" controls playsinline muted preload="metadata" aria-label="Dentory on an iPhone: Start procedure, then Receive delivery from an invoice photo"></video>
   </div>
   <div>
-    <span class="pill">68 seconds, recorded on an iPhone</span>
+    <span class="pill">65 seconds, recorded on an iPhone</span>
     <h1>See Dentory in use</h1>
     <p class="lead">A demo clinic in the real app. An assistant starts a root canal and 10 supplies come off stock. Then a delivery is received from a photo of the supplier's invoice.</p>
     <ol class="chapters">
-      <li><button type="button" data-t="10"><span class="t">0:10</span><strong class="h">Start procedure</strong><span class="d">Pick the procedure, adjust if needed, start. Nobody counts.</span></button></li>
+      <li><button type="button" data-t="10.8"><span class="t">0:11</span><strong class="h">Start procedure</strong><span class="d">Pick the procedure, adjust if needed, start. Nobody counts.</span></button></li>
       <li><button type="button" data-t="26"><span class="t">0:26</span><strong class="h">Receive delivery</strong><span class="d">Photograph the invoice. The app reads it, usually in under 20 seconds.</span></button></li>
-      <li><button type="button" data-t="53"><span class="t">0:53</span><strong class="h">Confirm every line</strong><span class="d">Each line comes with its lot and expiry. Nothing affects inventory until you confirm.</span></button></li>
+      <li><button type="button" data-t="40"><span class="t">0:40</span><strong class="h">Confirm every line</strong><span class="d">Each line comes with its lot and expiry. Nothing affects inventory until you confirm.</span></button></li>
     </ol>
     <div class="actions">
       <a class="btn" href="https://cal.com/dentory/demo">Book a 15-minute call</a>

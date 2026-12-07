@@ -13,7 +13,7 @@ One Worker on Grigor's Cloudflare account serves the public web for Dentory:
 
 `worker.js` fetches each file from this repository on GitHub (`raw.githubusercontent.com/grigorhello/dentory/<REF>/…`), caches it at Cloudflare's edge for `CACHE_SECONDS` (300), and answers with its own content type and headers. `REF` is `HEAD`, which GitHub resolves to the default branch, so **merging a change to `site/` or `applinks/` publishes it within about 5 minutes**. Nothing to build or upload. It only serves `.html`, images, CSS, JS, `.txt`, `.pdf`, `.mp4` and the association file; never Markdown, dotfiles or anything outside those two folders.
 
-`.mp4` files answer byte-range requests (206, `Accept-Ranges: bytes`), which Safari on iPhone needs before it plays a video. The demo video at `/demo` is `site/media/demo.mp4`, about 3.4 MB; keep videos small (H.264, 720 px wide, no audio track) since each one lives in git and the Worker reads it whole before slicing a range.
+`.mp4` files answer byte-range requests (206, `Accept-Ranges: bytes`), which Safari on iPhone needs before it plays a video. The demo video at `/demo` is `site/media/demo-v3.mp4`, about 3.4 MB; keep videos small (H.264, 720 px wide, no audio track; give a new cut a new file name so caches do not serve the old one) since each one lives in git and the Worker reads it whole before slicing a range.
 
 ## Changing the Worker itself
 
