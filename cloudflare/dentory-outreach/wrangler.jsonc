@@ -1,0 +1,11 @@
+{
+  // Same settings the Cloudflare connector deploys with; see README.md.
+  "name": "dentory-outreach",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "triggers": { "crons": ["* 12-22 * * MON-FRI"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "dentory-outreach", "database_id": "14202f98-0e73-422f-b61a-2010e292b9b5" }],
+  "kv_namespaces": [{ "binding": "OUTREACH", "id": "31af2eccabc643aaaa9914c7d897cb82" }]
+  // Secrets ICLOUD_USER and ICLOUD_APP_PASSWORD are set by Grigor in the dashboard, never here.
+}
