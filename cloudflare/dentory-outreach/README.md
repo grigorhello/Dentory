@@ -14,7 +14,7 @@ Sends Lucy's clinic outreach emails from Cloudflare instead of Grigor's Mac, so 
 
 ## How a run works
 
-A Cron Trigger (`* 12-22 * * 1-5`, UTC, so about 7 AM to 6 PM in Toronto) runs `tick()` every minute on weekdays. Each run takes a lock in D1, does at most one network step and stops, which keeps it inside the free plan's CPU limit of 10 ms a run. The step is the first of these that applies:
+A Cron Trigger (`* 12-22 * * MON-FRI`, UTC, so about 7 AM to 6 PM in Toronto; Cloudflare counts weekdays 1 = Sunday, so use the names) runs `tick()` every minute on weekdays. Each run takes a lock in D1, does at most one network step and stops, which keeps it inside the free plan's CPU limit of 10 ms a run. The step is the first of these that applies:
 
 1. **File** emails sent since the last run into Sent Messages (`outbox`).
 2. **Read the inbox**, if 30 minutes have passed since the last read (`check_minutes`), or more messages are waiting. It reads 5 new messages a run, by UID, and nothing is marked read.
@@ -57,7 +57,7 @@ A clinic is never emailed twice:
 
 ## Deploying
 
-Upload `worker.js` and `sender.js` as ES modules with `main_module: "worker.js"`, `compatibility_date: "2026-12-01"`, and bindings `DB` (D1 above) and `OUTREACH` (KV above). Then set the schedule with `PUT /accounts/{account_id}/workers/scripts/dentory-outreach/schedules` to `[{ "cron": "* 12-22 * * 1-5" }]`. Secrets survive a redeploy. `wrangler.jsonc` holds the same settings for `npx wrangler deploy`. The Worker has no public routes: `fetch` answers 404, and `workers_dev` is off.
+Upload `worker.js` and `sender.js` as ES modules with `main_module: "worker.js"`, `compatibility_date: "2026-12-01"`, and bindings `DB` (D1 above) and `OUTREACH` (KV above). Then set the schedule with `PUT /accounts/{account_id}/workers/scripts/dentory-outreach/schedules` to `[{ "cron": "* 12-22 * * MON-FRI" }]`. Secrets survive a redeploy. `wrangler.jsonc` holds the same settings for `npx wrangler deploy`. The Worker has no public routes: `fetch` answers 404, and `workers_dev` is off.
 
 ## Testing
 
