@@ -1,7 +1,8 @@
 import Foundation
 
-/// Signs in the demo clinic's people with the seed password (MS-109); anything else is refused the
-/// way Supabase would. Sign-up creates an account in memory; `DemoOnboardingRepository` then sets the session.
+/// Signs in the demo clinic's people with the seed password (MS-109), and `lena@newclinic.ca`, an account that never
+/// made its clinic, at admin sign-up's clinic step (MS-111); anything else is refused the way Supabase would. Sign-up
+/// creates an account in memory; `DemoOnboardingRepository` then sets the session.
 final class PreviewAuthService: AuthServicing, @unchecked Sendable {
     var session: Session?
     var account: Account?
@@ -9,6 +10,8 @@ final class PreviewAuthService: AuthServicing, @unchecked Sendable {
     private var registered: [String: (password: String, session: Session)] = [:]
     static let demoPassword = "smiledental"
     static let demoEmails = ["sarah@smiledental.ca", "michael@smiledental.ca"]
+    /// Sign-up step 1 done, then the app closed: no clinic yet, so Sign in resumes at the clinic step.
+    static let noClinicAccount = Account(userID: UUID(), email: "lena@newclinic.ca", fullName: "Dr. Lena Park")
     /// The one reset link that works without a server; any other token hash reads as expired.
     static let demoResetToken = "demo-reset"
 
@@ -33,6 +36,11 @@ final class PreviewAuthService: AuthServicing, @unchecked Sendable {
             session = account.session
             return .signedIn(account.session)
         }
+        if email.lowercased() == Self.noClinicAccount.email {
+            guard password == Self.demoPassword else { throw AppError.wrongPassword }
+            account = Self.noClinicAccount
+            return .needsClinic(Self.noClinicAccount)
+        }
         guard Self.demoEmails.contains(email.lowercased()) else { throw AppError.unknownEmail }
         guard password == Self.demoPassword else { throw AppError.wrongPassword }
         // Kept, as Supabase keeps it, so the member checks on later screens find the demo admin signed in (MS-138).
@@ -42,7 +50,8 @@ final class PreviewAuthService: AuthServicing, @unchecked Sendable {
 
     func signUp(fullName: String, email: String, password: String) async throws -> AccountSession {
         try await Task.sleep(for: .milliseconds(300))
-        guard !Self.demoEmails.contains(email.lowercased()) else { throw AppError.emailTaken }
+        let known = Self.demoEmails + [Self.noClinicAccount.email]
+        guard !known.contains(email.lowercased()) else { throw AppError.emailTaken }
         let account = Account(userID: UUID(), email: email, fullName: fullName)
         self.account = account
         return .needsClinic(account)
