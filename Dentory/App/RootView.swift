@@ -131,22 +131,31 @@ struct RootView: View {
                 SignInView(sessionStore: sessionStore, analytics: dependencies.analytics)
                     .navigationDestination(for: OnboardingViewModel.Step.self) { _ in
                         OnboardingView(
-                            viewModel: dependencies.makeOnboardingViewModel(sessionStore: sessionStore)
+                            viewModel: dependencies.makeOnboardingViewModel(sessionStore: sessionStore),
+                            sessionStore: sessionStore
                         ) { pendingInviteClinicID = nil }
                     }
                     .navigationDestination(for: PasswordResetRoute.self) { resetPassword($0) }
             }
         case .needsClinic(let account):
+            // Sign out and Delete account there return to Sign in, with nothing left pushed (`signInPath` was cleared
+            // on the way here).
             NavigationStack {
-                OnboardingView(viewModel: dependencies.makeOnboardingViewModel(
-                    sessionStore: sessionStore, startingAt: .clinic, account: account
-                )) { pendingInviteClinicID = nil }
+                OnboardingView(
+                    viewModel: dependencies.makeOnboardingViewModel(
+                        sessionStore: sessionStore, startingAt: .clinic, account: account
+                    ),
+                    sessionStore: sessionStore
+                ) { pendingInviteClinicID = nil }
             }
         case .signedIn(let session) where pendingInviteClinicID == session.clinicID:
             NavigationStack {
-                OnboardingView(viewModel: dependencies.makeOnboardingViewModel(
-                    sessionStore: sessionStore, startingAt: .invite, clinicID: session.clinicID
-                )) { pendingInviteClinicID = nil }
+                OnboardingView(
+                    viewModel: dependencies.makeOnboardingViewModel(
+                        sessionStore: sessionStore, startingAt: .invite, clinicID: session.clinicID
+                    ),
+                    sessionStore: sessionStore
+                ) { pendingInviteClinicID = nil }
             }
         case .signedIn(let session):
             AppTabsView(router: router, session: session)
