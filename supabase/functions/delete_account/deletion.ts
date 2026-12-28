@@ -1,7 +1,9 @@
-// The order of an account's deletion (MS-164), apart from Supabase and Stripe so a test can drive it. Every step before
-// account_delete can run again: a subscription already cancelled or a file already gone is no failure, so a deletion
-// that stopped part way goes through when the person taps Delete account again. account_delete is the one that
-// changes the clinic's data, in one transaction; the login goes last.
+// The order of an account's deletion (MS-164), apart from Supabase and Stripe so a test can drive it. When the clinic
+// goes, account_delete_begin first closes it to new members (or refuses because someone joined), so its subscription
+// is cancelled and its files deleted only for a clinic that will go. Every step before account_delete can run again: a
+// subscription already cancelled or a file already gone is no failure, so a deletion that stopped part way goes through
+// when the person taps Delete account again. account_delete is the one that changes the clinic's data, in one
+// transaction; the login goes last.
 import { HttpError } from "../_shared/http.ts";
 
 export type DeletionScope = "member" | "only_admin" | "clinic";
@@ -26,6 +28,8 @@ export type PasswordCheck = "ok" | "wrong" | "too_many";
 export interface DeletionSteps {
   plan(): Promise<DeletionPlan>;
   checkPassword(password: string): Promise<PasswordCheck>;
+  /** account_delete_begin, for the clinic's only member: the clinic takes no new member, and the plan as it is now. */
+  beginClinicDeletion(): Promise<DeletionPlan>;
   /** Cancels the clinic's subscription at Stripe; nothing when Stripe is not set up here. */
   cancelSubscription(subscriptionID: string): Promise<void>;
   /** Deletes up to `filesPerCall` objects of one bucket. */
@@ -70,8 +74,9 @@ export async function deleteAccount(password: string, steps: DeletionSteps): Pro
   }
 
   if (plan.scope === "clinic") {
-    if (plan.stripe_subscription_id) await steps.cancelSubscription(plan.stripe_subscription_id);
-    for (const [bucket, names] of byBucket(plan.files ?? [])) {
+    const clinic = await steps.beginClinicDeletion();
+    if (clinic.stripe_subscription_id) await steps.cancelSubscription(clinic.stripe_subscription_id);
+    for (const [bucket, names] of byBucket(clinic.files ?? [])) {
       for (let start = 0; start < names.length; start += filesPerCall) {
         await steps.removeFiles(bucket, names.slice(start, start + filesPerCall));
       }

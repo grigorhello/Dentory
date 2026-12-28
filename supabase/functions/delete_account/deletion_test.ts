@@ -12,7 +12,7 @@ import {
 } from "./deletion.ts";
 
 /** Records each step it is asked for, in order. */
-function fakeSteps(plan: DeletionPlan, password: PasswordCheck = "ok", failing?: string) {
+function fakeSteps(plan: DeletionPlan, password: PasswordCheck = "ok", failing?: string, begun: DeletionPlan = plan) {
   const calls: string[] = [];
   const step = (name: string) => {
     calls.push(name);
@@ -23,6 +23,10 @@ function fakeSteps(plan: DeletionPlan, password: PasswordCheck = "ok", failing?:
     checkPassword: () => {
       step("password");
       return Promise.resolve(password);
+    },
+    beginClinicDeletion: () => {
+      step("begin");
+      return Promise.resolve(begun);
     },
     cancelSubscription: (id) => Promise.resolve(step(`cancel ${id}`)),
     removeFiles: (bucket, names) => Promise.resolve(step(`remove ${bucket} ${names.length}`)),
@@ -49,16 +53,33 @@ Deno.test("a member's data, then the login; the clinic's subscription and files 
   assertEquals(calls, ["password", "data member", "login"]);
 });
 
-Deno.test("the only member: the subscription is cancelled and the files go before the data and the login", async () => {
+Deno.test("the only member: the clinic closes to new members, then its subscription, files, data and login go", async () => {
   const { steps, calls } = fakeSteps(clinicPlan);
   assertEquals(await deleteAccount("secret123", steps), "clinic");
-  assertEquals(calls, ["password", "cancel sub_1", "remove invoices 2", "remove logos 1", "data clinic", "login"]);
+  assertEquals(calls, ["password", "begin", "cancel sub_1", "remove invoices 2", "remove logos 1", "data clinic", "login"]);
+});
+
+Deno.test("the subscription and files are the ones account_delete_begin answers, as they are now", async () => {
+  const begun: DeletionPlan = {
+    ...clinicPlan,
+    stripe_subscription_id: "sub_2",
+    files: [{ bucket: "exports", name: "c/x.zip" }],
+  };
+  const { steps, calls } = fakeSteps(clinicPlan, "ok", undefined, begun);
+  await deleteAccount("secret123", steps);
+  assertEquals(calls, ["password", "begin", "cancel sub_2", "remove exports 1", "data clinic", "login"]);
+});
+
+Deno.test("someone who joined before the clinic was closed stops it before anything leaves Stripe or Storage", async () => {
+  const { steps, calls } = fakeSteps(clinicPlan, "ok", "begin");
+  await assertRejects(() => deleteAccount("secret123", steps), HttpError);
+  assertEquals(calls, ["password", "begin"]);
 });
 
 Deno.test("a clinic without a subscription has nothing to cancel", async () => {
   const { steps, calls } = fakeSteps({ ...clinicPlan, stripe_subscription_id: null, files: [] });
   await deleteAccount("secret123", steps);
-  assertEquals(calls, ["password", "data clinic", "login"]);
+  assertEquals(calls, ["password", "begin", "data clinic", "login"]);
 });
 
 Deno.test("files go in calls of at most 100", async () => {
@@ -107,7 +128,7 @@ Deno.test("the only admin is refused before the password is checked", async () =
 Deno.test("a Stripe failure stops the deletion with the data and the login untouched", async () => {
   const { steps, calls } = fakeSteps(clinicPlan, "ok", "cancel");
   await assertRejects(() => deleteAccount("secret123", steps), HttpError);
-  assertEquals(calls, ["password", "cancel sub_1"]);
+  assertEquals(calls, ["password", "begin", "cancel sub_1"]);
 });
 
 Deno.test("a Storage failure stops it before the data", async () => {

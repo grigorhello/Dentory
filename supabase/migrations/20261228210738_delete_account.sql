@@ -1,9 +1,11 @@
 -- MS-164 · Delete account in the app (Apple's App Review Guideline 5.1.1(v); product decisions in the decisions log,
 -- 2026-12-28). Account's Delete account asks account_deletion_preview which of three cases applies, then the
--- delete_account Edge Function checks the password, runs account_delete below in one transaction, deletes the clinic's
--- files through the Storage API and cancels its Stripe subscription when the clinic goes, and finally deletes the
--- login with GoTrue's soft delete, which keeps the auth.users row (every by_user, started_by, … and the append-only
--- ledger stay valid) but clears its email, phone, password, metadata, identities and sessions.
+-- delete_account Edge Function checks the password; when the clinic goes, account_delete_begin closes it to new members
+-- (its pending invitations are revoked and no invitation is made or accepted for it), and only then does the function
+-- cancel its Stripe subscription and delete its files through the Storage API, so the files go only with a clinic that
+-- will go. account_delete below then deletes the data in one transaction, and the login goes last with GoTrue's soft
+-- delete, which keeps the auth.users row (every by_user, started_by, … and the append-only ledger stay valid) but clears
+-- its email, phone, password, metadata, identities and sessions.
 --
 --   member      Their clinic keeps going (Staff, or an admin while another active admin remains), or they have none.
 --               The clinic, its stock and its history stay; what they recorded reads "Former teammate".
@@ -38,6 +40,32 @@ as $$
   );
 $$;
 revoke execute on function engine.purging(uuid) from public;
+
+-- Clinic deletions ---------------------------------------------------------------------------------------------------
+-- A clinic whose only member started deleting their account and the clinic with it (account_delete_begin). For an hour
+-- from the last start, far longer than one run of the delete_account Edge Function, the clinic takes no new member: no
+-- invitation is made for it and none is accepted. Then the mark lapses, so a deletion given up part way leaves a clinic
+-- that can invite again. It goes with the clinic.
+create table engine.clinic_deletions (
+  clinic_id uuid primary key references public.clinics (id) on delete cascade,
+  user_id uuid not null,
+  started_at timestamptz not null default now()
+);
+revoke all on engine.clinic_deletions from public, anon, authenticated, service_role;
+
+create function engine.clinic_deleting(p_clinic_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from engine.clinic_deletions d
+    where d.clinic_id = p_clinic_id and d.started_at > now() - interval '1 hour'
+  );
+$$;
+revoke execute on function engine.clinic_deleting(uuid) from public;
 
 -- MS-104's guards, unchanged but for the purge: TRUNCATE, an update and any other delete are still refused.
 create or replace function public.transactions_append_only()
@@ -197,10 +225,50 @@ grant execute on function public.account_deletion_plan(uuid) to service_role;
 
 -- The deletion ------------------------------------------------------------------------------------------------------
 
+-- For the clinic's only member, before anything outside the database is deleted: under the clinic's admin lock, which
+-- invitation_accept takes too, the case is decided again; a clinic that no longer goes with the account is refused
+-- with nothing changed. Otherwise the clinic is marked as being deleted and its pending invitations are revoked, so
+-- nobody joins it between now and account_delete, and the plan comes back with the subscription to cancel and the
+-- files to delete. Running it again, after a deletion that stopped part way, marks the clinic anew.
+create function public.account_delete_begin(p_user_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_clinic_id uuid;
+  v_plan jsonb;
+begin
+  select m.clinic_id into v_clinic_id from public.memberships m
+  where m.user_id = p_user_id and m.status = 'active'
+  order by m.created_at, m.id
+  limit 1;
+  if v_clinic_id is not null then
+    perform pg_advisory_xact_lock(hashtext('memberships_keep_an_admin'), hashtext(v_clinic_id::text));
+  end if;
+  v_plan := engine.account_deletion_plan(p_user_id);
+  if v_plan ->> 'scope' is distinct from 'clinic' or (v_plan ->> 'clinic_id')::uuid is distinct from v_clinic_id then
+    raise exception 'Your clinic changed while you were deleting your account. Check what goes, then try again.'
+      using errcode = '22023', hint = 'changed';
+  end if;
+
+  insert into engine.clinic_deletions (clinic_id, user_id) values (v_clinic_id, p_user_id)
+  on conflict (clinic_id) do update set user_id = excluded.user_id, started_at = now();
+  update public.memberships
+  set status = 'revoked', invite_token_hash = null, invite_expires_at = null
+  where clinic_id = v_clinic_id and status = 'invited';
+  return v_plan;
+end;
+$$;
+revoke execute on function public.account_delete_begin(uuid) from public, anon, authenticated;
+grant execute on function public.account_delete_begin(uuid) to service_role;
+
 -- Deletes p_user_id's data in one transaction, once the Edge Function has checked their password: the case is decided
 -- again under the clinic's admin lock (memberships_keep_an_admin's), so two admins deleting at once cannot leave the
 -- clinic without one, and a case other than p_scope, the one the function acted on, is refused with nothing changed.
--- The login itself is the Edge Function's to delete, after this.
+-- A clinic goes only after account_delete_begin marked it for this person. The login itself is the Edge Function's to
+-- delete, after this.
 create function public.account_delete(p_user_id uuid, p_scope text)
 returns jsonb
 language plpgsql
@@ -236,14 +304,26 @@ begin
       using errcode = '22023', hint = 'changed';
   end if;
 
+  if v_plan ->> 'scope' = 'clinic' and not exists (
+    select 1 from engine.clinic_deletions d where d.clinic_id = v_clinic_id and d.user_id = p_user_id
+  ) then
+    raise exception 'account_delete_begin must run before a clinic is deleted' using errcode = '55000';
+  end if;
+
   if v_plan ->> 'scope' = 'clinic' then
-    -- The clinic and everything in it: the ledger and the engine's actions first (they refuse the cascade), To buy
-    -- before its products (a removed line marks its product, MS-128), then the clinic, whose delete cascades to every
-    -- other row of it.
+    -- The clinic and everything in it, in the order its references allow (every foreign key into a clinic's rows that
+    -- does not cascade: transactions → batches, open items, products and the clinic, restrict; stock_actions → the
+    -- clinic, restrict; invoices.confirm_action_id → stock_actions and invoice_lines.read_product_id → products, no
+    -- action): the ledger first; To buy before its products (a removed line marks its product, MS-128); the invoices,
+    -- with their lines and alerts, before the engine's actions they were confirmed by; the products, with their
+    -- batches, open items, procedure lines, aliases and alerts, before their categories would set them null; then the
+    -- clinic, whose delete cascades to every other row of it.
     insert into engine.clinic_purges (clinic_id) values (v_clinic_id);
     delete from public.transactions where clinic_id = v_clinic_id;
-    delete from public.stock_actions where clinic_id = v_clinic_id;
     delete from public.to_buy_items where clinic_id = v_clinic_id;
+    delete from public.invoices where clinic_id = v_clinic_id;
+    delete from public.stock_actions where clinic_id = v_clinic_id;
+    delete from public.products where clinic_id = v_clinic_id;
     delete from public.clinics where id = v_clinic_id;
     delete from engine.clinic_purges where clinic_id = v_clinic_id and txid = txid_current();
   end if;
@@ -333,5 +413,166 @@ begin
          to_char(now() at time zone c.time_zone, 'YYYY-MM-DD"T"HH24:MI:SS')
   from public.clinics c
   where c.id = p_clinic_id;
+end;
+$$;
+
+-- Invitations to a clinic being deleted ----------------------------------------------------------------------------
+
+-- MS-112's acceptance, unchanged but for a clinic being deleted (account_delete_begin): the clinic's admin lock comes
+-- first, before the invitation's row, so an acceptance and the start of a deletion take turns, and the second one sees
+-- the first. An invitation to a clinic being deleted reads as expired, as a revoked one does.
+create or replace function public.invitation_accept(p_token text, p_user_id uuid, p_full_name text)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row public.memberships%rowtype;
+  v_name text := btrim(coalesce(p_full_name, ''));
+  v_clinic uuid;
+begin
+  if length(v_name) > 120 then
+    raise exception 'The name is too long' using errcode = '22023';
+  end if;
+  select m.clinic_id into v_clinic
+  from public.memberships m
+  where m.status = 'invited'
+    and m.invite_token_hash is not null
+    and p_token is not null
+    and length(p_token) between 20 and 200
+    and m.invite_token_hash = encode(extensions.digest(p_token, 'sha256'), 'hex');
+  if v_clinic is not null then
+    perform pg_advisory_xact_lock(hashtext('memberships_keep_an_admin'), hashtext(v_clinic::text));
+    if engine.clinic_deleting(v_clinic) then
+      raise exception 'This invitation has expired. Ask your admin to resend.' using errcode = '22023';
+    end if;
+  end if;
+  -- Then lock the row, so two accepts of one token cannot both pass the check.
+  select m.* into v_row
+  from public.memberships m
+  where m.status = 'invited'
+    and m.invite_token_hash is not null
+    and p_token is not null
+    and length(p_token) between 20 and 200
+    and m.invite_token_hash = encode(extensions.digest(p_token, 'sha256'), 'hex')
+  for update;
+  v_clinic := public.invitation_check(p_token, p_user_id);
+
+  update public.memberships
+  set user_id = p_user_id,
+      status = 'active',
+      full_name = case when v_name <> '' then v_name else full_name end,
+      invite_token_hash = null,
+      invite_expires_at = null
+  where id = v_row.id;
+
+  insert into public.profiles (user_id, full_name)
+  values (p_user_id, case when v_name <> '' then v_name else v_row.full_name end)
+  on conflict (user_id) do update set full_name = excluded.full_name where excluded.full_name <> '';
+
+  return v_clinic;
+end;
+$$;
+
+-- MS-112's invitation (as MS-151's security review left it), unchanged but for a clinic being deleted, which invites
+-- nobody until the deletion's mark lapses.
+create or replace function public.invitation_create(
+  p_clinic_id uuid,
+  p_email text,
+  p_role text,
+  p_full_name text,
+  p_invited_by uuid
+)
+returns table (
+  membership_id uuid,
+  token text,
+  clinic_name text,
+  invited_by_name text,
+  member_role text,
+  expires_at timestamptz
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_email text := lower(btrim(coalesce(p_email, '')));
+  v_name text := btrim(coalesce(p_full_name, ''));
+  v_role_text text := coalesce(nullif(btrim(p_role), ''), 'staff');
+  v_role public.membership_role;
+  v_token text;
+  v_id uuid;
+  v_expires timestamptz := now() + interval '7 days';
+begin
+  if p_invited_by is null or not exists (
+    select 1 from public.memberships m
+    where m.clinic_id = p_clinic_id and m.user_id = p_invited_by and m.role = 'admin' and m.status = 'active'
+  ) then
+    raise exception 'Only an admin can invite' using errcode = '42501';
+  end if;
+  if not coalesce(public.clinic_can_write(p_clinic_id), false) then
+    raise exception 'The clinic is read-only until a payment method is added' using errcode = '42501';
+  end if;
+  if engine.clinic_deleting(p_clinic_id) then
+    raise exception 'Your clinic is being deleted with your account, so nobody can be invited.' using errcode = '22023';
+  end if;
+  if v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' then
+    raise exception 'Enter a valid email' using errcode = '22023';
+  end if;
+  if v_role_text not in ('staff', 'admin') then
+    raise exception 'Role must be Staff or Admin' using errcode = '22023';
+  end if;
+  v_role := v_role_text::public.membership_role;
+  if length(v_name) > 120 then
+    raise exception 'The name is too long' using errcode = '22023';
+  end if;
+  if exists (
+    select 1 from public.memberships m
+    where m.clinic_id = p_clinic_id and lower(m.email) = v_email and m.status = 'active'
+  ) then
+    raise exception '% is already on the team', v_email using errcode = '23505';
+  end if;
+
+  -- One invitation at a time per clinic, so two at once cannot both pass the limits.
+  perform pg_advisory_xact_lock(hashtext('invitation_create'), hashtext(p_clinic_id::text));
+  delete from public.invitation_sends s where s.clinic_id = p_clinic_id and s.sent_at <= now() - interval '1 hour';
+  if (select count(*) from public.invitation_sends s where s.clinic_id = p_clinic_id) >= 30 then
+    raise exception 'Your clinic sent 30 invitations in the last hour. Try again in an hour.' using errcode = '22023';
+  end if;
+  if (select count(*) from public.invitation_sends s where s.clinic_id = p_clinic_id and s.email = v_email) >= 3 then
+    raise exception 'This address got 3 invitations in the last hour. Try again in an hour.'
+      using errcode = '22023';
+  end if;
+
+  -- 32 random bytes as URL-safe base64: the secret that only the email carries.
+  v_token := translate(rtrim(encode(extensions.gen_random_bytes(32), 'base64'), '='), '+/', '-_');
+
+  insert into public.memberships (
+    clinic_id, email, full_name, role, status, invited_by, invited_at, invite_token_hash, invite_expires_at
+  )
+  values (
+    p_clinic_id, v_email, v_name, v_role, 'invited', p_invited_by, now(),
+    encode(extensions.digest(v_token, 'sha256'), 'hex'), v_expires
+  )
+  on conflict (clinic_id, lower(email)) do update
+    set role = excluded.role,
+        status = 'invited',
+        full_name = case when excluded.full_name <> '' then excluded.full_name else public.memberships.full_name end,
+        invited_by = excluded.invited_by,
+        invited_at = excluded.invited_at,
+        invite_token_hash = excluded.invite_token_hash,
+        invite_expires_at = excluded.invite_expires_at
+    where public.memberships.status <> 'active'
+  returning id into v_id;
+  if v_id is null then
+    raise exception '% is already on the team', v_email using errcode = '23505';
+  end if;
+  insert into public.invitation_sends (clinic_id, email) values (p_clinic_id, v_email);
+
+  return query
+    select v_id, v_token, c.name, public.member_display_name(p_clinic_id, p_invited_by), v_role::text, v_expires
+    from public.clinics c
+    where c.id = p_clinic_id;
 end;
 $$;

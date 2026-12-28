@@ -1,8 +1,9 @@
 -- MS-164 · Delete account: the three cases (a member whose clinic keeps going, the only admin refused, the only member
 -- whose clinic goes), a case that changed under the function, the "Former teammate" names, the ledger's guards outside
--- a purge, and another clinic left alone.
+-- a purge, the start of a clinic's deletion that closes it to new members before any file goes, the purge of a clinic
+-- with a row in every table (an invoice confirmed through the engine among them), and every other clinic left alone.
 begin;
-select plan(47);
+select plan(69);
 
 insert into auth.users (id, instance_id, aud, role, email) values
   ('00000000-0000-4000-8000-000000016401', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'sarah@dentory.test'),
@@ -219,26 +220,170 @@ select throws_ok(
   'once alone, the last admin''s case is the clinic''s'
 );
 
--- Case 3: the solo admin. The clinic goes with everything in it; Smile Dental and Lone Dental are untouched.
+-- Case 3 goes through account_delete_begin first, and only for the clinic's only member.
+select throws_ok(
+  $$select public.account_delete('00000000-0000-4000-8000-000000016404', 'clinic')$$,
+  '55000', 'account_delete_begin must run before a clinic is deleted', 'a clinic goes only once its deletion began'
+);
+select throws_ok(
+  $$select public.account_delete_begin('00000000-0000-4000-8000-000000016405')$$,
+  '22023', 'Your clinic changed while you were deleting your account. Check what goes, then try again.',
+  'a clinic that does not go with the account is not closed'
+);
+select is((select count(*)::integer from engine.clinic_deletions), 0, 'and nothing is marked');
+select ok(not has_function_privilege('authenticated', 'public.account_delete_begin(uuid)', 'execute'),
+  'the app cannot begin a deletion itself');
+
+-- Solo Dental, as a clinic that has been used: a row in every table a clinic has, the engine's through its own
+-- functions (a procedure with a new bottle opened, an adjustment undone, an invoice confirmed and received on an
+-- Ordered line), so the purge meets every reference between them.
+insert into public.categories (id, clinic_id, name) values
+  ('00000000-0000-4000-8000-000000016501', '00000000-0000-4000-8000-000000016412', 'Barriers');
+update public.products set category_id = '00000000-0000-4000-8000-000000016501', supplier = 'Patterson'
+where id = '00000000-0000-4000-8000-000000016432';
+insert into public.products (id, clinic_id, name, unit, tracking, minimum, target, supplier) values
+  ('00000000-0000-4000-8000-000000016502', '00000000-0000-4000-8000-000000016412', 'Disinfectant', 'bottles', 'multi_use', 0, 4, 'Patterson');
+insert into public.batches (id, clinic_id, product_id, expiry_month, lot, qty) values
+  ('00000000-0000-4000-8000-000000016503', '00000000-0000-4000-8000-000000016412', '00000000-0000-4000-8000-000000016502', '2027-06-01', 'D1', 3);
+insert into public.procedure_templates (id, clinic_id, name) values
+  ('00000000-0000-4000-8000-000000016504', '00000000-0000-4000-8000-000000016412', 'Cleaning');
+insert into public.procedure_template_items (clinic_id, template_id, product_id, default_qty, position) values
+  ('00000000-0000-4000-8000-000000016412', '00000000-0000-4000-8000-000000016504', '00000000-0000-4000-8000-000000016432', 1, 0),
+  ('00000000-0000-4000-8000-000000016412', '00000000-0000-4000-8000-000000016504', '00000000-0000-4000-8000-000000016502', 0, 1);
+update public.to_buy_items set status = 'ordered', ordered_at = now() - interval '1 day', ordered_by = '00000000-0000-4000-8000-000000016404'
+where clinic_id = '00000000-0000-4000-8000-000000016412';
+insert into public.invoices (id, clinic_id, storage_path, source, status, supplier, number, total, currency, created_by, file_kind, file_count) values
+  ('00000000-0000-4000-8000-000000016505', '00000000-0000-4000-8000-000000016412',
+   '00000000-0000-4000-8000-000000016412/00000000-0000-4000-8000-000000016505', 'camera', 'ready', 'Patterson', 'INV-77', 40.80, 'CAD',
+   '00000000-0000-4000-8000-000000016404', 'jpg', 1);
+insert into public.invoice_lines (clinic_id, invoice_id, n, raw, qty, unit, unit_price, line_total, kind, state, read_state, product_id, lot, expiry_month) values
+  ('00000000-0000-4000-8000-000000016412', '00000000-0000-4000-8000-000000016505', 1, 'NITRILE GLOVES M', 4, 'box', 9, 36, 'product',
+   'matched', 'matched', '00000000-0000-4000-8000-000000016432', 'G7', '2028-01-01'),
+  ('00000000-0000-4000-8000-000000016412', '00000000-0000-4000-8000-000000016505', 2, 'FUEL SURCHARGE', 1, null, 4.80, 4.80, 'fee',
+   'skipped', 'needs_review', null, null, null);
+insert into public.alerts (clinic_id, kind, invoice_id) values
+  ('00000000-0000-4000-8000-000000016412', 'invoice_ready', '00000000-0000-4000-8000-000000016505');
+
+select pg_temp.act_as('00000000-0000-4000-8000-000000016404');
+select lives_ok($$
+  select public.stock_procedure_start(
+    '00000000-0000-4000-8000-000000016412', '00000000-0000-4000-8000-000000016504', 'Cleaning',
+    '[{"product_id":"00000000-0000-4000-8000-000000016432","qty":1},{"product_id":"00000000-0000-4000-8000-000000016502","qty":0}]',
+    array['00000000-0000-4000-8000-000000016502']::uuid[], '00000000-0000-4000-8000-000000016591')
+$$, 'Solo Dental performs a procedure, a new bottle opened');
+select set_config('test.adjust', public.stock_adjust('00000000-0000-4000-8000-000000016432', 6, 'Data correction', null,
+  '00000000-0000-4000-8000-000000016592')::text, true);
+select lives_ok($$ select public.undo_action(current_setting('test.adjust')::uuid, '00000000-0000-4000-8000-000000016593') $$,
+  'adjusts a product and undoes it');
+select lives_ok($$ select public.invoice_confirm('00000000-0000-4000-8000-000000016505', '00000000-0000-4000-8000-000000016594') $$,
+  'and confirms and receives an invoice');
+reset role;
+insert into public.alert_reads (clinic_id, user_id) values
+  ('00000000-0000-4000-8000-000000016412', '00000000-0000-4000-8000-000000016404');
+insert into public.digest_sends (clinic_id, week, sent_at, recipients) values
+  ('00000000-0000-4000-8000-000000016412', date_trunc('week', now())::date, now(), 1);
+insert into public.export_jobs (clinic_id, requested_by, status, file_path, finished_at) values
+  ('00000000-0000-4000-8000-000000016412', '00000000-0000-4000-8000-000000016404', 'done',
+   '00000000-0000-4000-8000-000000016412/export.zip', now());
+insert into public.invitation_sends (clinic_id, email) values
+  ('00000000-0000-4000-8000-000000016412', 'new@dentory.test');
+insert into public.billing_invoices (clinic_id, stripe_invoice_id, number, issued_at, amount_cents, currency, status) values
+  ('00000000-0000-4000-8000-000000016412', 'in_solo', 'SOLO-0001', now() - interval '20 days', 1900, 'cad', 'paid');
+insert into public.clinic_billing (clinic_id, card_brand, card_last4) values
+  ('00000000-0000-4000-8000-000000016412', 'visa', '4242');
+insert into public.push_outbox (clinic_id, alert_id, kind, invoice_id)
+select a.clinic_id, a.id, a.kind, a.invoice_id from public.alerts a
+where a.clinic_id = '00000000-0000-4000-8000-000000016412' and a.kind = 'invoice_ready';
+
+-- Rows of a clinic in every public table that holds a clinic's rows, by table.
+create function pg_temp.clinic_rows(p_clinic uuid, p_other boolean default false) returns table (tbl text, n bigint)
+language plpgsql as $$
+declare
+  v_table text;
+begin
+  for v_table in
+    select c.table_name from information_schema.columns c
+    join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name
+    where c.table_schema = 'public' and c.column_name = 'clinic_id' and t.table_type = 'BASE TABLE'
+    order by c.table_name
+  loop
+    tbl := v_table;
+    execute format('select count(*) from public.%I where (clinic_id = $1) <> $2', v_table) into n using p_clinic, p_other;
+    return next;
+  end loop;
+  tbl := 'clinics';
+  select count(*) into n from public.clinics c where (c.id = p_clinic) <> p_other;
+  return next;
+end;
+$$;
+-- A table added later without a row here fails this, so the purge's order gets checked against it too.
+select is(
+  (select string_agg(tbl, ', ') from pg_temp.clinic_rows('00000000-0000-4000-8000-000000016412') where n = 0), null,
+  'Solo Dental has rows in every table a clinic has'
+);
+select ok((select confirm_action_id is not null and status = 'confirmed' from public.invoices
+  where id = '00000000-0000-4000-8000-000000016505'), 'among them an invoice confirmed by an engine action');
+select ok(exists (select 1 from public.transactions where clinic_id = '00000000-0000-4000-8000-000000016412' and reverses_id is not null)
+  and exists (select 1 from public.transactions where clinic_id = '00000000-0000-4000-8000-000000016412' and open_item_id is not null),
+  'and ledger rows that reverse another and that name an open bottle');
+
+-- Case 3 begins: the clinic takes no new member from here.
+select is(
+  public.account_delete_begin('00000000-0000-4000-8000-000000016404') - 'files',
+  public.account_deletion_plan('00000000-0000-4000-8000-000000016404') - 'files' - 'invitations' || '{"invitations": 1}'::jsonb,
+  'the deletion begins with the plan as it is now'
+);
+select is(jsonb_array_length(public.account_deletion_plan('00000000-0000-4000-8000-000000016404') -> 'files'), 2,
+  'with the files to delete');
+select results_eq(
+  $$select status::text, invite_token_hash, invite_expires_at from public.memberships where id = '00000000-0000-4000-8000-000000016428'$$,
+  $$values ('revoked', null::text, null::timestamptz)$$,
+  'its pending invitation is revoked'
+);
+select ok(engine.clinic_deleting('00000000-0000-4000-8000-000000016412'), 'the clinic is marked as being deleted');
+select ok(not engine.clinic_deleting('00000000-0000-4000-8000-000000016411'), 'and no other clinic');
+select throws_ok(
+  $$select * from public.invitation_create('00000000-0000-4000-8000-000000016412', 'late@dentory.test', 'staff', '',
+    '00000000-0000-4000-8000-000000016404')$$,
+  '22023', 'Your clinic is being deleted with your account, so nobody can be invited.', 'no invitation is made for it'
+);
+-- An invitation made a moment before the deletion began, after its invitations were revoked, is not accepted.
+insert into auth.users (id, instance_id, aud, role, email) values
+  ('00000000-0000-4000-8000-000000016407', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'late@dentory.test');
+insert into public.memberships (id, clinic_id, email, full_name, role, status, invited_at, invite_token_hash, invite_expires_at) values
+  ('00000000-0000-4000-8000-000000016429', '00000000-0000-4000-8000-000000016412', 'late@dentory.test', '', 'staff', 'invited', now(),
+   encode(extensions.digest('late-token-0123456789abcdef', 'sha256'), 'hex'), now() + interval '7 days');
+select throws_ok(
+  $$select public.invitation_accept('late-token-0123456789abcdef', '00000000-0000-4000-8000-000000016407', 'Late Staff')$$,
+  '22023', 'This invitation has expired. Ask your admin to resend.', 'nor is one accepted'
+);
+select is((select status::text from public.memberships where id = '00000000-0000-4000-8000-000000016429'), 'invited',
+  'so the clinic still has only one member');
+select is(public.account_delete_begin('00000000-0000-4000-8000-000000016404') ->> 'scope', 'clinic',
+  'a deletion that stopped part way begins again');
+select is((select count(*)::integer from engine.clinic_deletions), 1, 'with one mark');
+select is((select status::text from public.memberships where id = '00000000-0000-4000-8000-000000016429'), 'revoked',
+  'and revokes what was left open');
+update engine.clinic_deletions set started_at = now() - interval '61 minutes';
+select ok(not engine.clinic_deleting('00000000-0000-4000-8000-000000016412'), 'a mark lapses after an hour, if the deletion is given up');
+update engine.clinic_deletions set started_at = now();
+
+-- Case 3 ends: the clinic goes with everything in it; Smile Dental and Lone Dental are untouched.
+create temp table other_rows as select * from pg_temp.clinic_rows('00000000-0000-4000-8000-000000016412', true);
 select is(public.account_delete('00000000-0000-4000-8000-000000016404', 'clinic') ->> 'scope', 'clinic',
   'the only member deletes their account and the clinic');
 select is((select count(*)::integer from public.clinics where id = '00000000-0000-4000-8000-000000016412'), 0,
   'the clinic is gone');
 select is(
-  (select count(*)::integer from public.products where clinic_id = '00000000-0000-4000-8000-000000016412')
-  + (select count(*)::integer from public.transactions where clinic_id = '00000000-0000-4000-8000-000000016412')
-  + (select count(*)::integer from public.stock_actions where clinic_id = '00000000-0000-4000-8000-000000016412')
-  + (select count(*)::integer from public.invoices where clinic_id = '00000000-0000-4000-8000-000000016412')
-  + (select count(*)::integer from public.procedure_events where clinic_id = '00000000-0000-4000-8000-000000016412')
-  + (select count(*)::integer from public.to_buy_items where clinic_id = '00000000-0000-4000-8000-000000016412')
-  + (select count(*)::integer from public.memberships where clinic_id = '00000000-0000-4000-8000-000000016412'),
-  0, 'with its products, history, invoices, procedures, To buy and invitations'
+  (select string_agg(tbl || ' ' || n, ', ') from pg_temp.clinic_rows('00000000-0000-4000-8000-000000016412') where n <> 0), null,
+  'with its rows in every table: products, history, invoices, procedures, To buy, invitations, alerts, billing and the rest'
 );
-select is((select count(*)::integer from engine.clinic_purges), 0, 'the purge leaves no mark');
-select is(
-  (select count(*)::integer from public.transactions where clinic_id = '00000000-0000-4000-8000-000000016411')
-  + (select count(*)::integer from public.products where clinic_id = '00000000-0000-4000-8000-000000016411'),
-  2, 'another clinic keeps its ledger and products'
+select is((select count(*)::integer from engine.clinic_purges) + (select count(*)::integer from engine.clinic_deletions), 0,
+  'the purge and the deletion leave no mark');
+select results_eq(
+  $$select tbl, n from pg_temp.clinic_rows('00000000-0000-4000-8000-000000016412', true) order by tbl$$,
+  $$select tbl, n from other_rows order by tbl$$,
+  'every other clinic keeps every row'
 );
 select throws_ok(
   $$delete from public.transactions where clinic_id = '00000000-0000-4000-8000-000000016411'$$,

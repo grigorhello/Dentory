@@ -1,9 +1,10 @@
 // POST /functions/v1/delete_account { password } as the signed-in member (MS-164, Account › Delete account). The
-// password is checked by signing in with it; then, for the clinic's only member, the clinic's Stripe subscription is
-// cancelled (when STRIPE_SECRET_KEY is set) and its files leave Storage, whose objects SQL may not delete (MS-146);
-// account_delete deletes the data in one transaction, and the login goes with GoTrue's soft delete, which keeps the
-// auth.users row the history points at and clears its email, phone, password and identities. The only admin of a
-// clinic with other members is refused before anything is checked or deleted.
+// password is checked by signing in with it; then, for the clinic's only member, account_delete_begin closes the clinic
+// to new members, its Stripe subscription is cancelled (when STRIPE_SECRET_KEY is set) and its files leave Storage,
+// whose objects SQL may not delete (MS-146); account_delete deletes the data in one transaction, and the login goes
+// with GoTrue's soft delete, which keeps the auth.users row the history points at and clears its email, phone,
+// password and identities. The only admin of a clinic with other members is refused before anything is checked or
+// deleted.
 //
 // Answers { scope: "member" | "clinic" }; refuses with 400 and field "password" for a wrong password, 409 "only_admin"
 // or "changed" with the sentence to show, 401 without a session.
@@ -38,6 +39,12 @@ Deno.serve(async (req) => {
       },
 
       checkPassword: (candidate) => checkPassword(person.email, candidate),
+
+      async beginClinicDeletion() {
+        const { data, error } = await db.rpc("account_delete_begin", { p_user_id: person.id });
+        if (error) throw deleteDataError(error, rpcError);
+        return data as DeletionPlan;
+      },
 
       async cancelSubscription(subscriptionID) {
         const secretKey = Deno.env.get("STRIPE_SECRET_KEY");
