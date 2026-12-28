@@ -172,14 +172,18 @@ password reset links open the app for the reviewers.
 
 1. **Screenshots**, the quick way (no Mac needed): the `app-store-shots` workflow and the `AppStoreScreenshotsUITests`
    test (copies in `/mnt/project-files/app-store/src/`, with `caption.py`), added for one run on a working branch and
-   taken out before its pull request (first used 2026-12-28 for the App Store listing),
-   run the released commit's app on the demo clinic of the preview doubles (`-uiTesting`, the frames' data) on the
-   iPhone 6.9-inch, iPhone 6.3-inch and iPad 13-inch simulators with the status bar at 9:41 (Release configuration, so
-   Home's Debug-only Shell demo row is gone), and commit the raw PNGs back
-   to the branch under `app-store-shots/`; captions are added afterwards (`/mnt/project-files/app-store/`). Or, the way
-   below, on the Mac against the local stack.
+   taken out before its pull request, run the app on the demo clinic of the preview doubles (`-uiTesting`, the frames'
+   data) on the iPhone 6.9-inch, iPhone 6.3-inch and iPad 13-inch simulators with the status bar at 9:41, and commit
+   the raw PNGs back to the branch under `app-store-shots/`; captions are added afterwards
+   (`/mnt/project-files/app-store/`). The run of 2026-12-28 was a Debug build, so Home showed the Debug-only Shell demo
+   row, which was blanked out of the three Home captures afterwards (it is the last card, with nothing under it). The
+   copy in the project files asks for a Release build to drop the row, but that has never run: GitHub had no macOS
+   runner for it that day, and `build-for-testing` on the whole scheme may fail in Release, since `DentoryTests` uses
+   `@testable import` (build only `-only-testing:DentoryUITests` if it does). Or, the way below, on the Mac against the
+   local stack.
    **Screenshots from the shipped build**: the released commit, in its clone, on the iPhone 16 Pro Max simulator
-   (6.9-inch, 1320 × 2868 px) and the iPad Pro 13-inch (M4) simulator (2064 × 2752 px), signed in to the demo clinic of
+   (6.9-inch, 1320 × 2868 px), the iPhone 16 Pro simulator (6.3-inch, 1206 × 2622 px) and the iPad Pro 13-inch (M4)
+   simulator (2064 × 2752 px), signed in to the demo clinic of
    the local stack seeded that day (`make db-reset seed-demo`; its dates are relative to the day it runs). Set the
    status bar first (`xcrun simctl status_bar <id> override --time 9:41 --batteryState charged --batteryLevel 100`)
    and take each with `xcrun simctl io <id> screenshot <name>.png`;
