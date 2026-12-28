@@ -1,7 +1,7 @@
 // node --test cloudflare/dentory-web/worker.test.mjs   (node 22; no network: GitHub is stubbed)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import worker, { byteRange, candidates } from "./worker.js";
+import worker, { byteRange, candidates, count } from "./worker.js";
 
 test("byteRange", () => {
   assert.deepEqual(byteRange("bytes=0-1", 100), { start: 0, end: 1 });
@@ -101,4 +101,47 @@ test("other POSTs are still refused and pages still load without KV", async () =
   assert.equal(r.status, 405);
   const d = await worker.fetch(new Request("https://dentory.ca/d/k3x9q2"), {});
   assert.equal(d.status, 302);
+});
+
+test("the inventory template downloads as a file and is counted per day, people only", async () => {
+  assert.deepEqual(candidates("site", "/downloads/dental-supply-inventory-template.xlsx"), [
+    { file: "/downloads/dental-supply-inventory-template.xlsx", type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
+  ]);
+  assert.deepEqual(candidates("site", "/sitemap.xml"), [{ file: "/sitemap.xml", type: "application/xml; charset=utf-8" }]);
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (u) =>
+    /\/site\/(downloads\/dental-supply-inventory-template\.xlsx|dental-supply-inventory-template\.html)$/.test(String(u)) ? new Response("x") : new Response("", { status: 404 });
+  try {
+    const OUTREACH = kv();
+    const waits = [];
+    const ctx = { waitUntil: (p) => waits.push(p) };
+    const get = (path, headers = human) => worker.fetch(new Request(`https://dentory.ca${path}`, { headers }), { OUTREACH }, ctx);
+    let r = await get("/downloads/dental-supply-inventory-template.xlsx");
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get("content-disposition"), 'attachment; filename="dental-supply-inventory-template.xlsx"');
+    r = await get("/dental-supply-inventory-template");
+    assert.equal(r.headers.get("content-type"), "text/html; charset=utf-8");
+    assert.equal(r.headers.get("content-disposition"), null);
+    await get("/dental-supply-inventory-template", { "user-agent": "Mozilla/5.0 (compatible; Googlebot/2.1)" });
+    await worker.fetch(new Request("https://dentory.ca/downloads/dental-supply-inventory-template.xlsx", { method: "HEAD", headers: human }), { OUTREACH }, ctx);
+    await Promise.all(waits);
+    const day = new Date().toISOString().slice(0, 10);
+    assert.deepEqual(JSON.parse(OUTREACH.m.get("s:template-download")), { [day]: 1 });
+    assert.deepEqual(JSON.parse(OUTREACH.m.get("s:template-page")), { [day]: 1 });
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("daily counts keep the last 400 days", async () => {
+  const OUTREACH = kv();
+  const old = {};
+  for (let i = 0; i < 400; i++) old[`2025-${String(i).padStart(4, "0")}`] = 1;
+  OUTREACH.m.set("s:x", JSON.stringify(old));
+  await count({ OUTREACH }, "x", "2026-12-28");
+  await count({ OUTREACH }, "x", "2026-12-28");
+  const saved = JSON.parse(OUTREACH.m.get("s:x"));
+  assert.equal(Object.keys(saved).length, 400);
+  assert.equal(saved["2026-12-28"], 2);
+  assert.equal(saved["2025-0000"], undefined);
 });
