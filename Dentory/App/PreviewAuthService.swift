@@ -26,26 +26,26 @@ final class PreviewAuthService: AuthServicing, @unchecked Sendable {
         registered[email.lowercased()] = (password, session)
     }
 
-    func signIn(email: String, password: String) async throws -> Session {
+    func signIn(email: String, password: String) async throws -> AccountSession {
         try await Task.sleep(for: .milliseconds(400))
         if let account = registered[email.lowercased()] {
             guard password == account.password else { throw AppError.wrongPassword }
             session = account.session
-            return account.session
+            return .signedIn(account.session)
         }
         guard Self.demoEmails.contains(email.lowercased()) else { throw AppError.unknownEmail }
         guard password == Self.demoPassword else { throw AppError.wrongPassword }
         // Kept, as Supabase keeps it, so the member checks on later screens find the demo admin signed in (MS-138).
         session = .demo
-        return .demo
+        return .signedIn(.demo)
     }
 
-    func signUp(fullName: String, email: String, password: String) async throws -> Account {
+    func signUp(fullName: String, email: String, password: String) async throws -> AccountSession {
         try await Task.sleep(for: .milliseconds(300))
         guard !Self.demoEmails.contains(email.lowercased()) else { throw AppError.emailTaken }
         let account = Account(userID: UUID(), email: email, fullName: fullName)
         self.account = account
-        return account
+        return .needsClinic(account)
     }
 
     func signOut() async throws {

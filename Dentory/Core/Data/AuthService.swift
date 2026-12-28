@@ -7,10 +7,13 @@ protocol AuthServicing: Sendable {
     /// `AppError.forbidden` when the stored user's membership was revoked; the device session is dropped.
     func restore() async throws -> RestoredSession
     /// Throws `AppError.validation(field: "email" | "password", …)` with the PRD copy for a refused
-    /// sign-in, `AppError.forbidden` when the account has no active membership.
-    func signIn(email: String, password: String) async throws -> Session
-    /// Creates the auth user (admin sign-up step 1). Throws `AppError.emailTaken` for a known address.
-    func signUp(fullName: String, email: String, password: String) async throws -> Account
+    /// sign-in, `AppError.forbidden` when the account lost its membership. An account that never had a clinic
+    /// keeps its session and lands at admin sign-up's clinic step (MS-111).
+    func signIn(email: String, password: String) async throws -> AccountSession
+    /// Creates the auth user (admin sign-up step 1). Throws `AppError.emailTaken` for a known address and
+    /// `AppError.confirmEmail` while the address waits for its confirmation link. When the project confirms emails, a
+    /// known address with its own password signs in instead, to its clinic or to the clinic step.
+    func signUp(fullName: String, email: String, password: String) async throws -> AccountSession
     func signOut() async throws
     /// Emails a password reset link (MS-113). Succeeds the same way for an unknown address, so the screen
     /// never tells who has an account. Throws `AppError.validation(field: "email", …)` for a malformed
@@ -33,6 +36,12 @@ extension AppError {
     static let emailTaken = AppError.validation(
         field: "email", message: "An account with this email already exists. Sign in instead."
     )
+    /// Sign-up while the project confirms emails: no session until the link in the confirmation email is opened.
+    static func confirmEmail(_ email: String) -> AppError {
+        .validation(
+            field: "email", message: "Confirm your email first. Open the link we sent to \(email), then sign in."
+        )
+    }
     static let invalidEmail = AppError.validation(field: "email", message: "Enter a valid email address.")
     static let tooManyRequests = AppError.validation(
         field: "email", message: "Too many requests. Wait a minute, then try again."
@@ -62,34 +71,39 @@ struct SupabaseAuthService: AuthServicing {
 
     func restore() async throws -> RestoredSession {
         guard let stored = client.auth.currentSession else { return .none }
-        do {
-            return .signedIn(try await session(for: stored.user))
-        } catch AppError.notFound {
-            // The server says whether this user never had a clinic (`none`) or lost one (`revoked`,
-            // `invited`); the memberships table itself hides rows of clinics one no longer belongs to.
-            guard try await membershipState() == "none" else {
-                try? await client.auth.signOut()
-                throw AppError.forbidden
-            }
-            return .needsClinic(Account(
-                userID: stored.user.id,
-                email: stored.user.email ?? "",
-                fullName: stored.user.userMetadata["full_name"]?.stringValue ?? ""
-            ))
+        switch try await landing(for: stored.user) {
+        case .signedIn(let session): return .signedIn(session)
+        case .needsClinic(let account): return .needsClinic(account)
         }
     }
 
-    func signUp(fullName: String, email: String, password: String) async throws -> Account {
+    func signUp(fullName: String, email: String, password: String) async throws -> AccountSession {
+        let response: AuthResponse
         do {
-            let response = try await client.auth.signUp(
+            response = try await client.auth.signUp(
                 email: email, password: password, data: ["full_name": .string(fullName)]
             )
-            return Account(userID: response.user.id, email: response.user.email ?? email, fullName: fullName)
         } catch let error as AuthError {
             throw Self.appError(for: error)
         } catch {
             throw AppError(error)
         }
+        if response.session != nil {
+            return .needsClinic(
+                Account(userID: response.user.id, email: response.user.email ?? email, fullName: fullName)
+            )
+        }
+        // With "Confirm email" on, a new address gets no session, and a known one the same answer without an error;
+        // signing in tells them apart, and lets someone who left before the clinic step carry on.
+        let user: User
+        do {
+            user = try await client.auth.signIn(email: email, password: password).user
+        } catch let error as AuthError {
+            throw Self.signUpSignInError(for: error, email: email)
+        } catch {
+            throw AppError(error)
+        }
+        return try await landing(for: user)
     }
 
     /// `membership_state()`: "active", "none", or the latest non-active status.
@@ -101,7 +115,7 @@ struct SupabaseAuthService: AuthServicing {
         }
     }
 
-    func signIn(email: String, password: String) async throws -> Session {
+    func signIn(email: String, password: String) async throws -> AccountSession {
         let user: User
         do {
             user = try await client.auth.signIn(email: email, password: password).user
@@ -110,11 +124,51 @@ struct SupabaseAuthService: AuthServicing {
         } catch {
             throw AppError(error)
         }
+        return try await landing(for: user)
+    }
+
+    /// Where a user the server just vouched for lands: their clinic, or admin sign-up's clinic step when they never had
+    /// one (MS-111). Someone who lost theirs is signed out here and refused.
+    private func landing(for user: User) async throws -> AccountSession {
+        let account = Account(
+            userID: user.id, email: user.email ?? "", fullName: user.userMetadata["full_name"]?.stringValue ?? ""
+        )
+        return try await Self.landing(
+            account: account,
+            session: { try await session(for: user) },
+            membershipState: { try await membershipState() },
+            signOut: { try? await client.auth.signOut() }
+        )
+    }
+
+    static func landing(
+        account: Account,
+        session: () async throws -> Session,
+        membershipState: () async throws -> String,
+        signOut: () async -> Void
+    ) async throws -> AccountSession {
         do {
-            return try await session(for: user)
+            return .signedIn(try await session())
         } catch AppError.notFound {
-            try? await client.auth.signOut()
-            throw AppError.forbidden
+            // The server says whether this user never had a clinic (`none`) or lost one (`revoked`, `invited`);
+            // the memberships table itself hides rows of clinics one no longer belongs to.
+            guard try await membershipState() == "none" else {
+                await signOut()
+                throw AppError.forbidden
+            }
+            return .needsClinic(account)
+        }
+    }
+
+    /// The sign-in that follows a sign-up without a session: an address still to be confirmed waits for its link
+    /// (under the email field, not as a permission error at the clinic step), and a password that does not match
+    /// means the address is someone's existing account.
+    static func signUpSignInError(for error: AuthError, email: String) -> AppError {
+        guard case .api(_, let code, _, _) = error else { return appError(for: error) }
+        switch code {
+        case .emailNotConfirmed: return .confirmEmail(email)
+        case .invalidCredentials: return .emailTaken
+        default: return appError(for: error)
         }
     }
 
