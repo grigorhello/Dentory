@@ -168,8 +168,7 @@ struct AppDependencies: Sendable {
             inventoryValueRepository: DemoInventoryValueRepository(), accountRepository: DemoAccountRepository(),
             accountDeletionRepository: DemoAccountDeletionRepository(scope: .launched),
             teamRepository: DemoTeamRepository(), productFormRepository: DemoProductFormRepository(store: products),
-            onboardingRepository: DemoOnboardingRepository(auth: auth),
-            onboardingProgress: progress,
+            onboardingRepository: DemoOnboardingRepository(auth: auth), onboardingProgress: progress,
             invitationRepository: DemoInvitationRepository(auth: auth),
             push: PushNotifications(
                 authorizer: SystemNotificationAuthorizer(), repository: DemoPushTokenRepository(),
