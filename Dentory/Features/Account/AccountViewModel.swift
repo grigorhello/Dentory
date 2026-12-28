@@ -4,7 +4,8 @@ import Observation
 /// Account (f29 Admin, f30 Staff), pushed from Home's account button: who is signed in, the Team row with the team's
 /// size, the admin's Clinic settings, Billing and Export CSV, Help, and Sign out after a confirmation (PRD §6.9,
 /// Appendix B `more`). The team size shows from the cache while a fresh one loads or the network is gone (MS-108).
-/// Export CSV asks the server for the clinic's data by email and says where it goes (MS-143).
+/// Export CSV asks the server for the clinic's data by email and says where it goes (MS-143). Delete account, last
+/// and for every role, opens its own sheet (MS-164).
 @MainActor
 @Observable
 final class AccountViewModel {
@@ -20,6 +21,8 @@ final class AccountViewModel {
     /// Active members; nil until the cache or the server has an answer.
     private(set) var teamSize: Int?
     var isConfirmingSignOut = false
+    /// Delete account's sheet (MS-164).
+    var isDeletingAccount = false
     private(set) var isSigningOut = false
     private(set) var isExporting = false
     private(set) var message: Message?
@@ -124,6 +127,15 @@ final class AccountViewModel {
 
     func keep() {
         isConfirmingSignOut = false
+    }
+
+    /// Delete account, for every role and in read-only mode too: the sheet says what goes and asks for the password.
+    func askToDeleteAccount() {
+        isDeletingAccount = true
+    }
+
+    func keepAccount() {
+        isDeletingAccount = false
     }
 
     /// Clears the device and ends the session; the root then shows Sign in, and this screen leaves with the tabs.

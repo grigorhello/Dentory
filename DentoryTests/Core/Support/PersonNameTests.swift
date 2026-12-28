@@ -16,4 +16,8 @@ struct PersonNameTests {
         #expect(PersonName.first(of: "dr Ana Lopez") == "Dr. Lopez")
         #expect(PersonName.first(of: "Dr.") == "Dr.")
     }
+
+    @Test func aDeletedAccountReadsFormerTeammateWhole() {
+        #expect(PersonName.first(of: "Former teammate") == "Former teammate", "Not \"Former\" (MS-164)")
+    }
 }
