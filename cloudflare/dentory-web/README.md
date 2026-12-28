@@ -11,7 +11,7 @@ One Worker on Grigor's Cloudflare account serves the public web for Dentory:
 
 ## How it works
 
-`worker.js` fetches each file from this repository on GitHub (`raw.githubusercontent.com/grigorhello/dentory/<REF>/…`), caches it at Cloudflare's edge for `CACHE_SECONDS` (300), and answers with its own content type and headers. `REF` is `HEAD`, which GitHub resolves to the default branch, so **merging a change to `site/` or `applinks/` publishes it within about 5 minutes**. Nothing to build or upload. It only serves `.html`, images, CSS, JS, `.txt`, `.pdf`, `.mp4` and the association file; never Markdown, dotfiles or anything outside those two folders.
+`worker.js` fetches each file from this repository on GitHub (`raw.githubusercontent.com/grigorhello/dentory/<REF>/…`), caches it at Cloudflare's edge for `CACHE_SECONDS` (300), and answers with its own content type and headers. `REF` is `HEAD`, which GitHub resolves to the default branch, so **merging a change to `site/` or `applinks/` publishes it within about 5 minutes**. Nothing to build or upload. It only serves `.html`, images, CSS, JS, `.txt`, `.xml`, `.pdf`, `.mp4`, `.xlsx` and the association file (files under `site/downloads/` go out as attachments); never Markdown, dotfiles or anything outside those two folders.
 
 `.mp4` files answer byte-range requests (206, `Accept-Ranges: bytes`), which Safari on iPhone needs before it plays a video. The demo video at `/demo` is `site/media/demo-v3.mp4`, about 3.4 MB; keep videos small (H.264, 720 px wide, no audio track; give a new cut a new file name so caches do not serve the old one) since each one lives in git and the Worker reads it whole before slicing a range.
 
@@ -36,6 +36,10 @@ Lucy's outreach emails give each clinic a random code (6 to 12 lowercase letters
 Each write reads, changes and writes back the code's key, so two events for one code in the same moment can lose one; the demo page sends one beacon at a time, and at outreach volumes the rare loss is accepted. The write routes take no key on purpose: no secret has to live on the Mac or in the Worker, codes are random, only the events above are accepted, and the worst a stranger can do is add noise to the counts. Without the `OUTREACH` binding the routes still redirect and record nothing. The funnel is read from KV through the Cloudflare API (`GET /accounts/{account_id}/storage/kv/namespaces/{id}/values/c:<code>`).
 
 The deploy metadata then also carries `{ "type": "kv_namespace", "name": "OUTREACH", "namespace_id": "31af2eccabc643aaaa9914c7d897cb82" }` (namespace `dentory-outreach`).
+
+## Page and download counts
+
+`/dental-supply-inventory-template` and `/downloads/dental-supply-inventory-template.xlsx` are counted per day in the same `OUTREACH` namespace, under `s:template-page` and `s:template-download` (JSON `{ "<yyyy-mm-dd>": count }`, the last 400 days). GET requests from people only: a user agent that `isBot` flags (crawlers, mail scanners, no user agent) is not counted. Read them with `GET /accounts/{account_id}/storage/kv/namespaces/{id}/values/s:template-download`. To count another page, add its path to `COUNTED` in `worker.js`.
 
 ## Testing locally
 

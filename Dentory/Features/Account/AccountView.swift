@@ -2,11 +2,14 @@ import SwiftUI
 
 /// Account (f29 Admin, f30 Staff), pushed from Home's account button: the user card, Team and the admin's Clinic
 /// settings, Billing and Export CSV (a toast says where the export goes), then Help in the in-app browser and Sign out
-/// after its confirmation.
+/// after its confirmation, and last Delete account in its own group (MS-164).
 struct AccountView: View {
     @Environment(\.appDependencies) private var dependencies
+    @Environment(AppRouter.self) private var router
     @State private var viewModel: AccountViewModel
     @State private var showsHelp = false
+    /// Go to Team on Delete account: Team is pushed once the sheet has closed.
+    @State private var opensTeamAfterSheet = false
     private let session: Session
     private let sessionStore: SessionStore
 
@@ -40,6 +43,16 @@ struct AccountView: View {
             .msSheet(isPresented: $viewModel.isConfirmingSignOut) {
                 SignOutSheet(viewModel: viewModel)
             }
+            .msSheet(isPresented: $viewModel.isDeletingAccount, onDismiss: openTeamIfAsked) {
+                DeleteAccountSheet(
+                    viewModel: dependencies.makeDeleteAccountViewModel(sessionStore: sessionStore),
+                    onKeep: viewModel.keepAccount,
+                    onGoToTeam: {
+                        opensTeamAfterSheet = true
+                        viewModel.keepAccount()
+                    }
+                )
+            }
             .fullScreenCover(isPresented: $showsHelp) {
                 if let url = AccountViewModel.helpCentre {
                     SafariView(url: url) { showsHelp = false }
@@ -72,6 +85,19 @@ struct AccountView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("more.signOut")
         }
+        ListCard {
+            Button(action: viewModel.askToDeleteAccount) {
+                AccountRow(icon: .trash, title: "Delete account", isDestructive: true, showsDivider: false)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("account.deleteAccount")
+        }
+    }
+
+    private func openTeamIfAsked() {
+        guard opensTeamAfterSheet else { return }
+        opensTeamAfterSheet = false
+        router.push(AccountRoute.team, on: .home)
     }
 
     /// Clinic settings, Billing and Export CSV (f29); Staff do not see them (f30).
@@ -103,6 +129,7 @@ struct AccountView: View {
             dependencies: .preview()
         )
     }
+    .environment(AppRouter(selectedTab: .home))
 }
 
 #Preview("Account · Staff") {
@@ -113,4 +140,5 @@ struct AccountView: View {
             dependencies: .preview(role: .staff)
         )
     }
+    .environment(AppRouter(selectedTab: .home))
 }
