@@ -18,11 +18,11 @@
   "@context": "https://schema.org",
   "@type": "FAQPage",
   "mainEntity": [
-    {"@type": "Question", "name": "Is the dental inventory template free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. It is a free download with no sign-up and no email address needed. You can change it and share it with your team."}},
-    {"@type": "Question", "name": "Does it work in Google Sheets?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Upload the .xlsx file to Google Drive and open it with Google Sheets, or use File, Import in a blank sheet. It also works in Excel 2019 or later, Excel for the web, Numbers and LibreOffice."}},
-    {"@type": "Question", "name": "How do I set a minimum and a target for a dental supply?", "acceptedAnswer": {"@type": "Answer", "text": "The minimum is what you use while an order is on its way, plus a margin. The target is the minimum plus what you use between two orders. A clinic that uses 40 cartridges a week, orders every 2 weeks and gets deliveries in 3 days can set a minimum of 40 and a target of 120."}},
-    {"@type": "Question", "name": "How often should a dental office count its supplies?", "acceptedAnswer": {"@type": "Answer", "text": "A full count once a month, and a quick count of the 10 to 15 supplies you use most before each order. Check the expiry list at the same monthly count."}},
-    {"@type": "Question", "name": "Does the template hold patient data?", "acceptedAnswer": {"@type": "Answer", "text": "No. It tracks supplies only. There is no column for patients or appointments, and none is needed."}}
+    {"@type": "Question", "name": "Is it really free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. No sign-up and no email address. Change it as you like and share it with your team."}},
+    {"@type": "Question", "name": "Does it work in Google Sheets?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Upload the file to Google Drive and open it with Google Sheets, or use File, Import in a blank sheet. It also works in Excel 2019 or later, Excel for the web, Numbers on Mac and iPad, and LibreOffice."}},
+    {"@type": "Question", "name": "Can I change the 90-day expiry window?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The 90 in the Expiry formulas on Inventory and Batches sets it. Change it to 30 or 60 if you order often."}},
+    {"@type": "Question", "name": "Does it hold patient data?", "acceptedAnswer": {"@type": "Answer", "text": "No. It tracks supplies only. There is no column for patients or appointments, and none is needed."}},
+    {"@type": "Question", "name": "Can several people use it at once?", "acceptedAnswer": {"@type": "Answer", "text": "In Google Sheets or Excel for the web, yes. Agree who counts and who orders, so the same box is not counted twice."}}
   ]
 }
 </script>
@@ -91,7 +91,7 @@ footer{padding:30px 0;color:var(--muted);font-size:.9rem;border-top:1px solid va
   <div class="actions">
     <a class="btn" href="/downloads/dental-supply-inventory-template.xlsx" download>Download the template (.xlsx)</a>
   </div>
-  <p class="small">31 common dental supplies included as samples. Type over them with your own.</p>
+  <p class="small">31 common dental supplies included as samples. Type over them with your own, and delete the sample batches before you add yours.</p>
   <figure class="sheet">
     <img src="/img/inventory-template.png" width="1420" height="524" alt="The Inventory sheet: each product with on hand, minimum, target, status (Healthy, Low, Out of stock), to buy in packs, unit cost, stock value, nearest expiry and days left">
     <figcaption>The Inventory sheet. Status, To buy and expiry are worked out for you.</figcaption>
@@ -111,13 +111,13 @@ footer{padding:30px 0;color:var(--muted);font-size:.9rem;border-top:1px solid va
 <section class="narrow">
   <h2>Set it up in 30 minutes</h2>
   <ol class="steps">
-    <li><strong>List your products from your last 3 supplier invoices.</strong> They already hold every product you order, named the way your supplier names them. Use the name as written on the box.</li>
+    <li><strong>List your products from your last 3 supplier invoices.</strong> They already hold every product you order, named the way your supplier names them. Use the name as written on the box. Type over the sample rows, and delete the sample lots on Batches (marked SAMPLE).</li>
     <li><strong>Set the unit you count and the pack it comes in.</strong> Counted in is the unit you use (cartridges). Received as is how it arrives (box), with how many are in one (50).</li>
     <li><strong>Set a minimum and a target.</strong> The minimum is what you use while an order is on its way, plus a margin. The target is the minimum plus what you use between two orders.
       <div class="example"><p>Lidocaine: 40 cartridges a week, an order every 2 weeks, delivery in 3 days. Minimum 40, target 120. At 40 or below it goes on To buy, with 2 boxes to order.</p></div>
     </li>
     <li><strong>Count the shelf and type On hand.</strong> Status and To buy update as you type.</li>
-    <li><strong>Add a batch for each lot that expires.</strong> Lot and expiry are printed on the box. Products that expire but have no batch show Missing expiry, so nothing is forgotten.</li>
+    <li><strong>Add a batch for each lot that expires.</strong> Lot and expiry are printed on the box. A product in stock with no dated batch shows Missing expiry, so nothing is forgotten. Set Expires to No for supplies that do not expire, such as bibs.</li>
     <li><strong>Open To buy before each order.</strong> It lists what to order and how many packs. When the delivery arrives, add it to On hand and add its batches.</li>
   </ol>
 </section>
@@ -149,7 +149,7 @@ footer{padding:30px 0;color:var(--muted);font-size:.9rem;border-top:1px solid va
     <ul>
       <li>The assistant taps the procedure being started, and its supplies come off stock.</li>
       <li>The To buy list fills itself before anything runs out. You keep ordering from your supplier.</li>
-      <li>A delivery is received by photographing the supplier's invoice, usually in under 20 seconds, lots and expiry dates included.</li>
+      <li>A delivery is received by photographing the supplier's invoice. The app reads it, usually in under 20 seconds, lots and expiry dates included. You confirm every line.</li>
       <li>Expiring lots show up by themselves, soonest first.</li>
     </ul>
     <p>3 months free, no card. A week of free setup and video training with your team. Then CAD 99 a month per clinic, unlimited users.</p>

@@ -62,8 +62,9 @@ PRODUCTS = [
     ("Gauze sponges 2 x 2 in", "General", "Supplier B", "sponges", "sleeve", 200, 600, 400, 1600, 0.01, "No"),
 ]
 
-# Product, lot, days from today, quantity. Dates are TODAY()+N so the sample stays
-# readable whenever the file is opened; real batches get real dates.
+# Product, lot, days from today, quantity. Lots are written SAMPLE-<lot> and dates are
+# TODAY()+N so the sample stays readable whenever the file is opened; Start here and
+# the Batches note tell the clinic to delete every sample batch before its own.
 BATCHES = [
     ("Lidocaine 2% with epinephrine 1:100,000", "LD24117", 26, 50),
     ("Lidocaine 2% with epinephrine 1:100,000", "LD25032", 300, 70),
@@ -127,15 +128,17 @@ lines = [
     ("Free from Dentory · dentory.ca", NOTE_FONT),
     ("", None),
     ("How to use it", Font(name="Arial", bold=True, color=INK, size=12)),
-    ("1. Inventory: one row per product, named as written on the box. The rows in it are samples: type over them or delete them.", BODY_FONT),
+    ("1. Inventory: one row per product, named as written on the box. Every row in it is a sample: type over it or delete it.", BODY_FONT),
+    ("   Before you start, delete every row on Batches: they are sample lots (SAMPLE-...), linked to the sample product names.", BODY_FONT),
     ("2. Counted in is the unit you use (cartridges). Received as is how it comes (box), with how many units are in one.", BODY_FONT),
     ("3. Minimum is the level that means order now. Target is how many you want after the order arrives.", BODY_FONT),
     ("4. Count the shelf and type On hand. Status shows Low at or below the minimum, and Out of stock at 0.", BODY_FONT),
     ("5. To buy fills itself: every Low or Out of stock product, with packs to order to get back to target.", BODY_FONT),
     ("6. Batches: one row per lot with its expiry date and quantity. Inventory then shows the nearest expiry.", BODY_FONT),
-    ("   Expiring means within 90 days. Missing expiry means a product that expires but has no batch with a date.", BODY_FONT),
+    ("   Expiring means within 90 days. Missing expiry means a product in stock with no batch date: set Expires to No for supplies", BODY_FONT),
+    ("   that do not expire, such as bibs or cotton rolls.", BODY_FONT),
     ("", None),
-    ("Shaded columns are formulas. Type only in the white columns.", NOTE_FONT),
+    ("Shaded columns are formulas. Type only in the white columns. To buy prints its first 40 items.", NOTE_FONT),
     ("Works in Excel, Google Sheets (File, Import), Numbers and LibreOffice.", NOTE_FONT),
     ("", None),
     ("When the spreadsheet stops keeping up", Font(name="Arial", bold=True, color=INK, size=12)),
@@ -148,7 +151,7 @@ for i, (text, font) in enumerate(lines, start=2):
     c = st.cell(row=i, column=2, value=text)
     if font:
         c.font = font
-st["B21"].hyperlink = "https://dentory.ca/demo"
+st["B23"].hyperlink = "https://dentory.ca/demo"
 
 # Inventory ----------------------------------------------------------------------
 inv = wb.create_sheet("Inventory")
@@ -193,7 +196,7 @@ for n in range(FIRST, LAST + 1):
                     f'Batches!$D${B_FIRST}:$D${B_LAST},">0")=0,"",_xlfn.MINIFS(Batches!$C${B_FIRST}:$C${B_LAST},'
                     f'Batches!$A${B_FIRST}:$A${B_LAST},A{n},Batches!$D${B_FIRST}:$D${B_LAST},">0")))')
     inv[f"Q{n}"] = f'=IF(P{n}="","",P{n}-TODAY())'
-    inv[f"R{n}"] = (f'=IF(A{n}="","",IF(P{n}="",IF(AND(O{n}="Yes",N(G{n})>0),"Missing expiry",""),'
+    inv[f"R{n}"] = (f'=IF(A{n}="","",IF(P{n}="",IF(AND(O{n}<>"No",N(G{n})>0),"Missing expiry",""),'
                     f'IF(Q{n}<0,"Expired",IF(Q{n}<=90,"Expiring",""))))')
     inv[f"T{n}"] = f'=IF(K{n}="","",COUNTIF(K${FIRST}:K{n},">=0"))'
     for col in "ABCDEFGHIJKLMNOPQRST":
@@ -222,7 +225,7 @@ bt = wb.create_sheet("Batches")
 bt.sheet_view.showGridLines = False
 bt["A1"] = "Batches"
 bt["A1"].font = TITLE_FONT
-bt["A2"] = "One row per lot. Pick the product from the list, type the lot, expiry date and how many are left. Set a used-up lot to 0."
+bt["A2"] = "One row per lot. Pick the product, type the lot, expiry date and how many are left. Set a used-up lot to 0. The SAMPLE rows are examples: delete them all first."
 bt["A2"].font = NOTE_FONT
 header(bt, 4, ["Product", "Lot", "Expiry date", "Quantity", "Days left", "Status", "Unit cost", "Value at risk (90 days)"],
        [38, 14, 13, 10, 10, 16, 10, 14])
@@ -230,7 +233,7 @@ bt.freeze_panes = "A5"
 for n in range(B_FIRST, B_LAST + 1):
     b = BATCHES[n - B_FIRST] if n - B_FIRST < len(BATCHES) else None
     if b:
-        bt[f"A{n}"], bt[f"B{n}"], bt[f"C{n}"], bt[f"D{n}"] = b[0], b[1], f"=TODAY()+{b[2]}", b[3]
+        bt[f"A{n}"], bt[f"B{n}"], bt[f"C{n}"], bt[f"D{n}"] = b[0], f"SAMPLE-{b[1]}", f"=TODAY()+{b[2]}", b[3]
     bt[f"E{n}"] = f'=IF(C{n}="","",C{n}-TODAY())'
     bt[f"F{n}"] = f'=IF(OR(A{n}="",C{n}=""),"",IF(N(D{n})<=0,"Used up",IF(E{n}<0,"Expired",IF(E{n}<=90,"Expiring",""))))'
     bt[f"G{n}"] = f'=IF(A{n}="","",IFERROR(INDEX(Inventory!$M${FIRST}:$M${LAST},MATCH(A{n},Inventory!$A${FIRST}:$A${LAST},0)),""))'
@@ -275,10 +278,11 @@ for n in range(T_FIRST, T_LAST + 1):
             c.number_format = INT
     tb[f"D{n}"].font = Font(name="Arial", bold=True, color=INK, size=10)
 tb.print_title_rows = "4:4"
+tb.print_area = f"A1:I{T_FIRST + 39}"
 tb.page_setup.orientation = "landscape"
 tb.page_setup.fitToWidth = 1
 tb.sheet_properties.pageSetUpPr.fitToPage = True
-tb.page_setup.fitToHeight = 0
+tb.page_setup.fitToHeight = 1
 
 wb.active = 1
 wb.properties.title = "Dental supply inventory template"
