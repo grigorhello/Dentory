@@ -170,7 +170,15 @@ Waits for #107's week of internal use to end with no P0 or P1 left open.
 After external testing, with the same pages live and `app.dentory.ca` serving `applinks/`, so that the invitation and
 password reset links open the app for the reviewers.
 
-1. **Screenshots from the shipped build**: the released commit, in its clone, on the iPhone 16 Pro Max simulator
+1. **Screenshots**, the quick way (no Mac needed): the `app-store-shots` workflow and the `AppStoreScreenshotsUITests`
+   test (copies in `/mnt/project-files/app-store/src/`, with `caption.py`), added for one run on a working branch and
+   taken out before its pull request (first used 2026-12-28 for the App Store listing),
+   run the released commit's app on the demo clinic of the preview doubles (`-uiTesting`, the frames' data) on the
+   iPhone 6.9-inch, iPhone 6.3-inch and iPad 13-inch simulators with the status bar at 9:41 (Release configuration, so
+   Home's Debug-only Shell demo row is gone), and commit the raw PNGs back
+   to the branch under `app-store-shots/`; captions are added afterwards (`/mnt/project-files/app-store/`). Or, the way
+   below, on the Mac against the local stack.
+   **Screenshots from the shipped build**: the released commit, in its clone, on the iPhone 16 Pro Max simulator
    (6.9-inch, 1320 × 2868 px) and the iPad Pro 13-inch (M4) simulator (2064 × 2752 px), signed in to the demo clinic of
    the local stack seeded that day (`make db-reset seed-demo`; its dates are relative to the day it runs). Set the
    status bar first (`xcrun simctl status_bar <id> override --time 9:41 --batteryState charged --batteryLevel 100`)
