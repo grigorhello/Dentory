@@ -17,6 +17,8 @@ const TYPES = {
   txt: "text/plain; charset=utf-8",
   pdf: "application/pdf",
   mp4: "video/mp4",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  xml: "application/xml; charset=utf-8",
 };
 
 const AASA = "/.well-known/apple-app-site-association";
@@ -159,6 +161,26 @@ async function outreach(request, url, env, ctx) {
   return new Response(null, { status: 404 });
 }
 
+// Pages and downloads counted per day (2026-12-28: the free inventory template), so
+// the funnel can show how many people found the page and took the file. People only:
+// a visit whose user agent looks like a crawler or a scanner is not counted. Key
+// `s:<name>` holds { "<yyyy-mm-dd>": count }, at most 400 days.
+export const COUNTED = {
+  "/dental-supply-inventory-template": "template-page",
+  "/downloads/dental-supply-inventory-template.xlsx": "template-download",
+};
+const MAX_DAYS = 400;
+
+export async function count(env, name, day) {
+  if (!env.OUTREACH) return;
+  const key = `s:${name}`;
+  const cur = JSON.parse((await env.OUTREACH.get(key)) || "{}");
+  cur[day] = (cur[day] || 0) + 1;
+  const days = Object.keys(cur).sort();
+  for (const d of days.slice(0, Math.max(0, days.length - MAX_DAYS))) delete cur[d];
+  await env.OUTREACH.put(key, JSON.stringify(cur));
+}
+
 function page(status, title, text) {
   const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Dentory · ${title}</title><style>body{font-family:Inter,system-ui,sans-serif;color:#1c1b1a;background:#fffefb;max-width:720px;margin:0 auto;padding:24px;line-height:1.5}a{color:#2457f5}</style></head><body><p><a href="https://dentory.ca/">Dentory</a></p><h1>${title}</h1><p>${text}</p></body></html>`;
   return new Response(body, { status, headers: { "content-type": TYPES.html, "cache-control": "no-store" } });
@@ -198,6 +220,11 @@ export default {
       // A fresh set of headers: GitHub's own (text/plain, nosniff, a sandbox CSP) must not reach the browser.
       const headers = new Headers({ "content-type": c.type, "cache-control": `public, max-age=${ttl}`, "x-content-type-options": "nosniff" });
       if (c.type.startsWith("video/")) return video(request, upstream, headers);
+      if (r.folder === "site" && r.path.startsWith("/downloads/")) headers.set("content-disposition", `attachment; filename="${c.file.split("/").pop()}"`);
+      const counted = r.folder === "site" && COUNTED[r.path.replace(/\/+$/, "")];
+      if (counted && request.method === "GET" && !isBot(request.headers.get("user-agent") || "") && ctx && ctx.waitUntil) {
+        ctx.waitUntil(count(env, counted, new Date().toISOString().slice(0, 10)));
+      }
       return new Response(request.method === "HEAD" ? null : upstream.body, { status: 200, headers });
     }
     return page(404, "Page not found", "This page does not exist.");
