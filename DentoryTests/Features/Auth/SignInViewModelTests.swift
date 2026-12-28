@@ -71,6 +71,22 @@ struct SignInViewModelTests {
         #expect(viewModel.emailError == nil)
     }
 
+    /// MS-111: someone who made their account and left before the clinic step carries on at that step, still signed in.
+    @Test func anAccountWithoutAClinicResumesSignUpAtTheClinicStep() async {
+        let account = Account(userID: UUID(), email: "owner@newclinic.ca", fullName: "Dr. Sarah Mitchell")
+        let auth = FakeAuthService()
+        auth.signInAccount = account
+        let analytics = SpyAnalytics()
+        let (viewModel, store) = makeViewModel(auth: auth, analytics: analytics)
+        viewModel.email = "owner@newclinic.ca"
+        viewModel.password = "smiledental"
+        await viewModel.signIn()
+        #expect(store.state == .needsClinic(account))
+        #expect(viewModel.generalError == nil && viewModel.emailError == nil && viewModel.passwordError == nil)
+        #expect(analytics.events == [.signedIn])
+        #expect(auth.signOutCount == 0, "The session is kept for the clinic step")
+    }
+
     @Test func aRevokedMembershipIsAToast() async {
         let (viewModel, _) = makeViewModel(auth: FakeAuthService(signInResult: .failure(AppError.forbidden)))
         viewModel.email = "priya@smiledental.ca"

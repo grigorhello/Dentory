@@ -15,9 +15,11 @@ final class FakeAuthService: AuthServicing, @unchecked Sendable {
     }
 
     var storedAccount: Account?
-    var signUpResult: Result<Account, Error> = .success(
-        Account(userID: UUID(), email: "new@clinic.com", fullName: "New Admin")
+    var signUpResult: Result<AccountSession, Error> = .success(
+        .needsClinic(Account(userID: UUID(), email: "new@clinic.com", fullName: "New Admin"))
     )
+    /// An account that signed up and never made its clinic: sign-in lands at the clinic step (MS-111).
+    var signInAccount: Account?
     struct SignUp: Equatable {
         let fullName: String
         let email: String
@@ -44,17 +46,24 @@ final class FakeAuthService: AuthServicing, @unchecked Sendable {
         return .success(.none)
     }
 
-    func signUp(fullName: String, email: String, password: String) async throws -> Account {
+    func signUp(fullName: String, email: String, password: String) async throws -> AccountSession {
         signUps.append(SignUp(fullName: fullName, email: email, password: password))
-        let account = try signUpResult.get()
-        storedAccount = account
-        return account
+        let landing = try signUpResult.get()
+        switch landing {
+        case .needsClinic(let account): storedAccount = account
+        case .signedIn(let session): storedSession = session
+        }
+        return landing
     }
 
-    func signIn(email: String, password: String) async throws -> Session {
+    func signIn(email: String, password: String) async throws -> AccountSession {
         signIns.append((email, password))
         if signInDelay > .zero { try await Task.sleep(for: signInDelay) }
-        return try signInResult.get()
+        if let signInAccount {
+            storedAccount = signInAccount
+            return .needsClinic(signInAccount)
+        }
+        return .signedIn(try signInResult.get())
     }
 
     func signOut() async throws {

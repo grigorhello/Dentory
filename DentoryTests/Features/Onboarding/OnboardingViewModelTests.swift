@@ -70,6 +70,38 @@ struct OnboardingViewModelTests {
         #expect(viewModel.step == .account)
     }
 
+    /// With "Confirm email" on, step 1 waits for the link instead of moving to a clinic step that would be refused.
+    @Test func anAddressToConfirmStaysOnStep1WithTheReasonUnderTheEmail() async {
+        let auth = FakeAuthService()
+        auth.signUpResult = .failure(AppError.confirmEmail("owner@newclinic.ca"))
+        let (viewModel, store) = make(auth: auth)
+        viewModel.fullName = "Dr. Sarah Mitchell"
+        viewModel.email = "owner@newclinic.ca"
+        viewModel.password = "smiledental"
+        await viewModel.createAccount()
+        #expect(viewModel.emailError
+            == "Confirm your email first. Open the link we sent to owner@newclinic.ca, then sign in.")
+        #expect(viewModel.generalError == nil)
+        #expect(viewModel.step == .account)
+        #expect(store.state == .signedOut)
+    }
+
+    /// A known address with its own password signs in: to its clinic when it has one, not to a second clinic step.
+    @Test func aKnownAccountWithAClinicSignsInFromStep1() async {
+        let auth = FakeAuthService()
+        auth.signUpResult = .success(.signedIn(.demo))
+        let analytics = SpyAnalytics()
+        let (viewModel, store) = make(auth: auth, analytics: analytics)
+        viewModel.fullName = "Dr. Sarah Mitchell"
+        viewModel.email = "sarah@smiledental.ca"
+        viewModel.password = "smiledental"
+        await viewModel.createAccount()
+        #expect(store.state == .signedIn(.demo))
+        #expect(viewModel.step == .account, "The root view shows the clinic's tabs")
+        #expect(viewModel.emailError == nil && viewModel.generalError == nil)
+        #expect(analytics.events.isEmpty)
+    }
+
     @Test func aRefusedAddressShowsUnderItsRow() async {
         let repository = FakeOnboardingRepository()
         repository.inviteResult = .failure(

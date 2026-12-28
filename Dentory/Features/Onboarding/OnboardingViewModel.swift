@@ -99,13 +99,14 @@ final class OnboardingViewModel {
         await submitGuard.run {
             generalError = nil
             do {
-                let account = try await auth.signUp(
+                let landing = try await auth.signUp(
                     fullName: fullName.trimmingCharacters(in: .whitespaces),
                     email: email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
                     password: password
                 )
-                sessionStore.didSignUp(account)
-                step = .clinic
+                sessionStore.didSignUp(landing)
+                // An address that already has a clinic signs in there; the root view shows the tabs.
+                if case .needsClinic = landing { step = .clinic }
             } catch {
                 handle(AppError(error))
             }

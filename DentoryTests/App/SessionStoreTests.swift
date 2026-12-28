@@ -95,6 +95,27 @@ struct SessionStoreTests {
         #expect(auth.signOutCount == 1)
     }
 
+    /// MS-111: signing in to an account that never made its clinic resumes admin sign-up, not a revoked-access toast.
+    @Test func signingInWithoutAClinicResumesSignUp() async {
+        let account = Account(userID: UUID(), email: "owner@newclinic.ca", fullName: "Sarah")
+        let auth = FakeAuthService()
+        auth.signInAccount = account
+        let store = SessionStore(auth: auth, state: .signedOut)
+        #expect(await store.signIn(email: "owner@newclinic.ca", password: "smiledental"))
+        #expect(store.state == .needsClinic(account))
+        #expect(store.lastError == nil)
+        #expect(!store.accessWasRevoked)
+    }
+
+    @Test func aSignUpLandsAtTheClinicStepOrInTheClinic() {
+        let account = Account(userID: UUID(), email: "owner@newclinic.ca", fullName: "Sarah")
+        let store = SessionStore(auth: FakeAuthService(), state: .signedOut)
+        store.didSignUp(.needsClinic(account))
+        #expect(store.state == .needsClinic(account))
+        store.didSignUp(.signedIn(.demo))
+        #expect(store.state == .signedIn(.demo))
+    }
+
     @Test func aRefusedSignInReportsTheError() async {
         let store = SessionStore(auth: FakeAuthService(signInResult: .failure(AppError.forbidden)), state: .signedOut)
         #expect(await store.signIn(email: "x@y.test", password: "nope") == false)
