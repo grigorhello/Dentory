@@ -35,6 +35,7 @@ with `fetch` (no SDK):
 | `extract_invoice` gave up on a reading at its 60-second limit | `timeout` | `detail`, `pages` |
 | `extract_invoice` failed a reading on an error (a page that would not download, the Claude API refusing or unreachable, the result not saved) | `error` | `detail`, `pages`, `status` (an HTTP status) |
 | `export_csv` failed to build, store or send an export | `export_failed` | |
+| `delete_account` deleted a clinic whose Stripe subscription it could not cancel, as `STRIPE_SECRET_KEY` is not set: cancel it in Stripe | `subscription_not_cancelled` | |
 
 An event carries the error's class and its stack frames, never its message: a message can quote an invoice, an email
 address or a database row. `detail` is the function's own closed sentence ("page 2 could not be downloaded", "the call

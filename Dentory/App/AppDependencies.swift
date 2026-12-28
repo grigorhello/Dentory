@@ -36,6 +36,8 @@ struct AppDependencies: Sendable {
     let billingRepository: BillingRepository
     let inventoryValueRepository: InventoryValueRepository
     let accountRepository: AccountRepository
+    /// Account › Delete account (MS-164).
+    let accountDeletionRepository: AccountDeletionRepository
     let teamRepository: TeamRepository
     let productFormRepository: ProductFormRepository
     let onboardingRepository: OnboardingRepository
@@ -102,6 +104,7 @@ struct AppDependencies: Sendable {
             billingRepository: SupabaseBillingRepository(client: client),
             inventoryValueRepository: SupabaseInventoryValueRepository(client: client),
             accountRepository: SupabaseAccountRepository(client: client),
+            accountDeletionRepository: SupabaseAccountDeletionRepository(client: client),
             teamRepository: SupabaseTeamRepository(client: client),
             productFormRepository: SupabaseProductFormRepository(client: client),
             onboardingRepository: SupabaseOnboardingRepository(client: client),
@@ -163,9 +166,9 @@ struct AppDependencies: Sendable {
             procedureEventRepository: DemoProcedureEventRepository(byName: byName),
             billingRepository: DemoBillingRepository.launched(),
             inventoryValueRepository: DemoInventoryValueRepository(), accountRepository: DemoAccountRepository(),
+            accountDeletionRepository: DemoAccountDeletionRepository(scope: .launched),
             teamRepository: DemoTeamRepository(), productFormRepository: DemoProductFormRepository(store: products),
-            onboardingRepository: DemoOnboardingRepository(auth: auth),
-            onboardingProgress: progress,
+            onboardingRepository: DemoOnboardingRepository(auth: auth), onboardingProgress: progress,
             invitationRepository: DemoInvitationRepository(auth: auth),
             push: PushNotifications(
                 authorizer: SystemNotificationAuthorizer(), repository: DemoPushTokenRepository(),

@@ -258,11 +258,13 @@ extension View {
         }
     }
 
+    /// Presents `content` as a Dentory bottom sheet while `isPresented`; `onDismiss` runs once it has closed.
     func msSheet<Content: View>(
         isPresented: Binding<Bool>,
+        onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping () -> Content
     ) -> some View {
-        sheet(isPresented: isPresented) {
+        sheet(isPresented: isPresented, onDismiss: onDismiss) {
             MSSheetContainer(content: content)
         }
     }

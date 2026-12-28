@@ -167,3 +167,39 @@ export function invoiceParams(invoice: StripeInvoice) {
     p_pdf_url: invoice.invoice_pdf ?? null,
   };
 }
+
+/** What `cancelSubscription` found: cancelled now, already over, or unknown to Stripe (another account's or mode's). */
+export type Cancellation = "cancelled" | "already_ended" | "missing";
+
+/**
+ * Cancels a subscription at once, as deleting the clinic's last account does (MS-164): no further charge, no proration;
+ * Stripe keeps its invoices. A subscription already ended, or one Stripe does not know, needs nothing, so a retry after
+ * a failure later in the deletion goes through. Any other answer is a 502 and nothing is cancelled.
+ */
+export async function cancelSubscription(
+  secretKey: string,
+  subscriptionID: string,
+  fetcher: (url: string, init: RequestInit) => Promise<Response> = fetch,
+): Promise<Cancellation> {
+  const url = `https://api.stripe.com/v1/subscriptions/${encodeURIComponent(subscriptionID)}`;
+  const headers = { authorization: `Bearer ${secretKey}` };
+  const unreachable = () => new HttpError(502, "billing_failed", "Couldn't reach the payment service. Try again.");
+  const current = await fetcher(url, { method: "GET", headers });
+  if (current.status === 404) return "missing";
+  if (!current.ok) {
+    console.error(`Stripe GET subscription: ${current.status}`);
+    throw unreachable();
+  }
+  const subscription = (await current.json().catch(() => ({}))) as { status?: string };
+  if (subscription.status === "canceled" || subscription.status === "incomplete_expired") return "already_ended";
+  const cancelled = await fetcher(url, {
+    method: "DELETE",
+    headers: { ...headers, "idempotency-key": `cancel-${subscriptionID}` },
+  });
+  if (cancelled.status === 404) return "missing";
+  if (!cancelled.ok) {
+    console.error(`Stripe DELETE subscription: ${cancelled.status}`);
+    throw unreachable();
+  }
+  return "cancelled";
+}
