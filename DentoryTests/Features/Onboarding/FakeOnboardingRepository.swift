@@ -15,6 +15,9 @@ final class FakeOnboardingRepository: OnboardingRepository, @unchecked Sendable 
     private(set) var clinics: [ClinicCall] = []
     private(set) var logos: [UUID] = []
     private(set) var invites: [(clinicID: UUID, invites: [TeamInvite])] = []
+    /// Holds `createClinic` until `releaseClinic()`, so a test can act while the clinic is being created.
+    var holdsClinic = false
+    private var heldClinic: CheckedContinuation<Void, Never>?
 
     init(clinicResult: Result<UUID, Error> = .success(Session.demo.clinicID)) {
         self.clinicResult = clinicResult
@@ -24,8 +27,16 @@ final class FakeOnboardingRepository: OnboardingRepository, @unchecked Sendable 
         name: String, city: String, country: String, timeZone: String, fullName: String
     ) async throws -> UUID {
         clinics.append(ClinicCall(name: name, city: city, country: country, timeZone: timeZone, fullName: fullName))
+        if holdsClinic {
+            await withCheckedContinuation { heldClinic = $0 }
+        }
         let id = try clinicResult.get()
         return id
+    }
+
+    func releaseClinic() {
+        heldClinic?.resume()
+        heldClinic = nil
     }
 
     func uploadLogo(clinicID: UUID, imageData: Data) async throws {
