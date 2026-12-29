@@ -128,14 +128,11 @@ struct OnboardingView: View {
             ) { Task { await viewModel.createAccount() } }
             .accessibilityIdentifier("onboard.continue")
         case .clinic:
-            VStack(spacing: Spacing.xs) {
-                MSButton(
-                    "Create clinic →", isFullWidth: true, isLoading: viewModel.isSubmitting,
-                    isDisabled: !viewModel.canCreateClinic
-                ) { Task { await viewModel.createClinic() } }
-                .accessibilityIdentifier("onboard.continue")
-                OnboardingLeaveButtons(viewModel: viewModel)
-            }
+            MSButton(
+                "Create clinic →", isFullWidth: true, isLoading: viewModel.isSubmitting,
+                isDisabled: !viewModel.canCreateClinic
+            ) { Task { await viewModel.createClinic() } }
+            .accessibilityIdentifier("onboard.continue")
         case .invite:
             VStack(spacing: Spacing.xs) {
                 MSButton(
@@ -197,7 +194,8 @@ private struct OnboardingAccountStep: View {
     }
 }
 
-/// Step 2 · Clinic (f3).
+/// Step 2 · Clinic (f3), then Sign out and Delete account under City and Country, in the scroll content rather than the
+/// pinned bar, so the bar riding on the keyboard never covers a field (decisions log, 2026-12-28).
 private struct OnboardingClinicStep: View {
     @Bindable var viewModel: OnboardingViewModel
     @Binding var logoItem: PhotosPickerItem?
@@ -225,8 +223,8 @@ private struct OnboardingClinicStep: View {
             }
             .accessibilityIdentifier("onboard.country")
         }
+        OnboardingLeaveButtons(viewModel: viewModel)
     }
-
 }
 
 /// Step 3 · Invite team (f4).

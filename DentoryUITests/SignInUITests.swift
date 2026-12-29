@@ -75,6 +75,7 @@ final class SignInUITests: XCTestCase {
         XCTAssertFalse(app.buttons["onboard.back"].exists, "Back on the clinic step")
         let signOut = app.buttons["onboard.signOut"]
         XCTAssertTrue(signOut.exists, "No Sign out on the clinic step")
+        scrollIntoView(signOut, in: app)
         tapWhenReady(signOut)
 
         XCTAssertTrue(app.buttons["signin.submit"].waitForExistence(timeout: 5), "Sign in did not show")
@@ -95,6 +96,7 @@ final class SignInUITests: XCTestCase {
 
         signInWithoutAClinic(app)
         let deleteAccount = app.buttons["onboard.deleteAccount"]
+        scrollIntoView(deleteAccount, in: app)
         tapWhenReady(deleteAccount)
         let message = app.staticTexts["deleteAccount.message"]
         XCTAssertTrue(message.waitForExistence(timeout: 5), "No Delete account sheet")
@@ -131,6 +133,17 @@ final class SignInUITests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["Create your clinic"].waitForExistence(timeout: 8), "No clinic step")
         XCTAssertFalse(app.buttons["signin.submit"].exists, "Sign in stayed under the clinic step")
+    }
+
+    /// Sign out and Delete account end step 2's scroll content, under City and Country: with the keyboard down they show
+    /// on an iPhone 16, and on a shorter screen or at a larger text size the step scrolls up to them.
+    @MainActor
+    private func scrollIntoView(_ element: XCUIElement, in app: XCUIApplication) {
+        var swipes = 0
+        while !element.isHittable && swipes < 3 {
+            app.scrollViews.firstMatch.swipeUp()
+            swipes += 1
+        }
     }
 
     /// Taps once the element is on screen and can take the tap: a sheet still sliding in drops it.
