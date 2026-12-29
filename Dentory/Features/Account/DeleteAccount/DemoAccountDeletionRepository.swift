@@ -22,7 +22,7 @@ struct DemoAccountDeletionRepository: AccountDeletionRepository {
         if let auth, auth.session == nil, auth.account != nil {
             return AccountDeletionPreview(scope: .member, clinicName: nil)
         }
-        switch scope {
+        return switch scope {
         case .member:
             AccountDeletionPreview(scope: .member, clinicName: Session.demo.clinicName)
         case .onlyAdmin:
