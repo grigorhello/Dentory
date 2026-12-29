@@ -134,9 +134,10 @@ final class SessionStore {
 
     static let checkInterval: TimeInterval = 60
 
-    /// After admin sign-up step 1: the user exists, the clinic does not yet.
-    func didSignUp(_ account: Account) {
-        state = .needsClinic(account)
+    /// After admin sign-up step 1: the user exists, the clinic does not yet, unless the address turned out to be an
+    /// account with its own clinic, which signs in (MS-111).
+    func didSignUp(_ landing: AccountSession) {
+        land(landing)
     }
 
     /// After the clinic exists: reload the session from the server.
@@ -152,12 +153,22 @@ final class SessionStore {
     func signIn(email: String, password: String) async -> Bool {
         lastError = nil
         do {
-            state = .signedIn(try await auth.signIn(email: email, password: password))
-            lastChecked = now()
+            land(try await auth.signIn(email: email, password: password))
             return true
         } catch {
             lastError = AppError(error)
             return false
+        }
+    }
+
+    /// Signed in, or at admin sign-up's clinic step for an account that never had a clinic (MS-111).
+    private func land(_ landing: AccountSession) {
+        switch landing {
+        case .signedIn(let session):
+            state = .signedIn(session)
+            lastChecked = now()
+        case .needsClinic(let account):
+            state = .needsClinic(account)
         }
     }
 

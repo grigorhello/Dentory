@@ -1,8 +1,9 @@
 import PhotosUI
 import SwiftUI
 
-/// Admin sign-up in three steps (f2, f3, f4). Pushed from Sign in, or shown at step 2 or 3 when a
-/// relaunch finds a user without a clinic or a clinic whose team step is still due.
+/// Admin sign-up in three steps (f2, f3, f4). Pushed from Sign in, or shown at step 2 or 3 when a relaunch or Sign in
+/// finds a user without a clinic, or a relaunch a clinic whose team step is still due. Step 2 offers Sign out and
+/// Delete account, the account's own sheet (MS-164).
 struct OnboardingView: View {
     @Environment(\.appDependencies) private var dependencies
     @Environment(\.dismiss) private var dismiss
@@ -11,10 +12,13 @@ struct OnboardingView: View {
     @FocusState private var focus: OnboardingAccountField?
     /// Step 1's three fields, measured so `OnboardingFieldsReveal` knows whether they fit above the Continue bar.
     @State private var accountFieldsHeight: CGFloat = 0
+    /// Ended by Sign out and Delete account on step 2.
+    private let sessionStore: SessionStore
     let onFinished: () -> Void
 
-    init(viewModel: OnboardingViewModel, onFinished: @escaping () -> Void) {
+    init(viewModel: OnboardingViewModel, sessionStore: SessionStore, onFinished: @escaping () -> Void) {
         _viewModel = State(initialValue: viewModel)
+        self.sessionStore = sessionStore
         self.onFinished = onFinished
     }
 
@@ -62,6 +66,13 @@ struct OnboardingView: View {
         .onChange(of: logoItem) { _, item in
             guard let item else { return }
             Task { viewModel.logoData = try? await item.loadTransferable(type: Data.self) }
+        }
+        .msSheet(isPresented: $viewModel.isDeletingAccount) {
+            // Without a clinic the server's case is always a member's; Go to Team, the only admin's, cannot come up.
+            DeleteAccountSheet(
+                viewModel: dependencies.makeDeleteAccountViewModel(sessionStore: sessionStore),
+                onKeep: viewModel.keepAccount, onGoToTeam: viewModel.keepAccount
+            )
         }
     }
 
@@ -183,7 +194,8 @@ private struct OnboardingAccountStep: View {
     }
 }
 
-/// Step 2 · Clinic (f3).
+/// Step 2 · Clinic (f3), then Sign out and Delete account under City and Country, in the scroll content rather than the
+/// pinned bar, so the bar riding on the keyboard never covers a field (decisions log, 2026-12-28).
 private struct OnboardingClinicStep: View {
     @Bindable var viewModel: OnboardingViewModel
     @Binding var logoItem: PhotosPickerItem?
@@ -211,8 +223,8 @@ private struct OnboardingClinicStep: View {
             }
             .accessibilityIdentifier("onboard.country")
         }
+        OnboardingLeaveButtons(viewModel: viewModel)
     }
-
 }
 
 /// Step 3 · Invite team (f4).
@@ -253,9 +265,24 @@ private struct OnboardingInviteStep: View {
 }
 
 #Preview("Step 1") {
+    let sessionStore = SessionStore(auth: PreviewAuthService(session: nil), state: .signedOut)
     NavigationStack {
-        OnboardingView(viewModel: AppDependencies.preview(signedIn: false).makeOnboardingViewModel(
-            sessionStore: SessionStore(auth: PreviewAuthService(session: nil), state: .signedOut)
-        )) {}
+        OnboardingView(
+            viewModel: AppDependencies.preview(signedIn: false).makeOnboardingViewModel(sessionStore: sessionStore),
+            sessionStore: sessionStore
+        ) {}
+    }
+}
+
+#Preview("Step 2") {
+    let account = Account(userID: UUID(), email: "owner@newclinic.ca", fullName: "Dr. Sarah Mitchell")
+    let sessionStore = SessionStore(auth: PreviewAuthService(session: nil), state: .needsClinic(account))
+    NavigationStack {
+        OnboardingView(
+            viewModel: AppDependencies.preview(signedIn: false).makeOnboardingViewModel(
+                sessionStore: sessionStore, startingAt: .clinic, account: account
+            ),
+            sessionStore: sessionStore
+        ) {}
     }
 }

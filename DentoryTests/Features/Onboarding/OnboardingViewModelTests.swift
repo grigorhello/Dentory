@@ -11,12 +11,14 @@ struct OnboardingViewModelTests {
         step: OnboardingViewModel.Step = .account,
         account: Account? = nil,
         clinicID: UUID? = nil,
-        analytics: SpyAnalytics = SpyAnalytics()
+        analytics: SpyAnalytics = SpyAnalytics(),
+        signingOut: FakeSigningOut = FakeSigningOut()
     ) -> (OnboardingViewModel, SessionStore) {
         let store = SessionStore(auth: auth, state: .signedOut)
         let viewModel = OnboardingViewModel(
-            auth: auth, repository: repository, sessionStore: store, progress: progress, analytics: analytics,
-            locale: Locale(identifier: "en_CA"), timeZone: TimeZone(identifier: "America/Toronto") ?? .current,
+            auth: auth, repository: repository, sessionStore: store, progress: progress, signingOut: signingOut,
+            analytics: analytics, locale: Locale(identifier: "en_CA"),
+            timeZone: TimeZone(identifier: "America/Toronto") ?? .current,
             startingAt: step, account: account, clinicID: clinicID
         )
         return (viewModel, store)
@@ -70,6 +72,38 @@ struct OnboardingViewModelTests {
         #expect(viewModel.step == .account)
     }
 
+    /// With "Confirm email" on, step 1 waits for the link instead of moving to a clinic step that would be refused.
+    @Test func anAddressToConfirmStaysOnStep1WithTheReasonUnderTheEmail() async {
+        let auth = FakeAuthService()
+        auth.signUpResult = .failure(AppError.confirmEmail("owner@newclinic.ca"))
+        let (viewModel, store) = make(auth: auth)
+        viewModel.fullName = "Dr. Sarah Mitchell"
+        viewModel.email = "owner@newclinic.ca"
+        viewModel.password = "smiledental"
+        await viewModel.createAccount()
+        #expect(viewModel.emailError
+            == "Confirm your email first. Open the link we sent to owner@newclinic.ca, then sign in.")
+        #expect(viewModel.generalError == nil)
+        #expect(viewModel.step == .account)
+        #expect(store.state == .signedOut)
+    }
+
+    /// A known address with its own password signs in: to its clinic when it has one, not to a second clinic step.
+    @Test func aKnownAccountWithAClinicSignsInFromStep1() async {
+        let auth = FakeAuthService()
+        auth.signUpResult = .success(.signedIn(.demo))
+        let analytics = SpyAnalytics()
+        let (viewModel, store) = make(auth: auth, analytics: analytics)
+        viewModel.fullName = "Dr. Sarah Mitchell"
+        viewModel.email = "sarah@smiledental.ca"
+        viewModel.password = "smiledental"
+        await viewModel.createAccount()
+        #expect(store.state == .signedIn(.demo))
+        #expect(viewModel.step == .account, "The root view shows the clinic's tabs")
+        #expect(viewModel.emailError == nil && viewModel.generalError == nil)
+        #expect(analytics.events.isEmpty)
+    }
+
     @Test func aRefusedAddressShowsUnderItsRow() async {
         let repository = FakeOnboardingRepository()
         repository.inviteResult = .failure(
@@ -119,6 +153,75 @@ struct OnboardingViewModelTests {
         #expect(store.state == .signedIn(.demo))
         #expect(viewModel.step == .invite)
         #expect(analytics.events == [.clinicCreated], "MS-147: once the clinic exists, never its name")
+    }
+
+    // MARK: Step 2's ways out (decisions log, 2026-12-28)
+
+    private static let lena = Account(userID: UUID(), email: "lena@newclinic.ca", fullName: "Dr. Lena Park")
+
+    /// Sign out from the clinic step clears the device as Account's does, with no question, since nothing can be
+    /// waiting to sync without a clinic, and forgets any pending step first.
+    @Test func signOutOnTheClinicStepClearsTheDeviceAndThePendingStep() async {
+        let progress = InMemoryOnboardingProgress(pending: UUID())
+        let signingOut = FakeSigningOut()
+        var pendingWasForgotten = false
+        signingOut.onSignOut = { pendingWasForgotten = progress.pendingInviteClinicID() == nil }
+        let analytics = SpyAnalytics()
+        let (viewModel, _) = make(
+            progress: progress, step: .clinic, account: Self.lena, analytics: analytics, signingOut: signingOut
+        )
+        await viewModel.signOut()
+        #expect(signingOut.signOutCount == 1)
+        #expect(pendingWasForgotten, "The pending step is forgotten before the session ends")
+        #expect(progress.pendingInviteClinicID() == nil)
+        #expect(viewModel.isSigningOut)
+        #expect(!viewModel.canCreateClinic, "No clinic is created while signing out")
+        #expect(analytics.events.isEmpty)
+    }
+
+    @Test func signOutRunsOnce() async {
+        let signingOut = FakeSigningOut()
+        let (viewModel, _) = make(step: .clinic, account: Self.lena, signingOut: signingOut)
+        await viewModel.signOut()
+        await viewModel.signOut()
+        #expect(signingOut.signOutCount == 1)
+    }
+
+    /// While Create clinic is on its way, neither Sign out nor Delete account starts, so the clinic is never made for
+    /// an account that is leaving.
+    @Test func neitherWayOutStartsWhileTheClinicIsBeingCreated() async {
+        let repository = FakeOnboardingRepository()
+        repository.holdsClinic = true
+        let signingOut = FakeSigningOut()
+        let (viewModel, _) = make(
+            auth: FakeAuthService(storedSession: .demo), repository: repository, step: .clinic, account: Self.lena,
+            signingOut: signingOut
+        )
+        viewModel.clinicName = "Park Dental"
+        viewModel.city = "Toronto"
+        let creating = Task { await viewModel.createClinic() }
+        for _ in 0..<1_000 where repository.clinics.isEmpty {
+            await Task.yield()
+        }
+        #expect(viewModel.isSubmitting)
+        await viewModel.signOut()
+        viewModel.askToDeleteAccount()
+        #expect(signingOut.signOutCount == 0)
+        #expect(!viewModel.isDeletingAccount)
+        repository.releaseClinic()
+        await creating.value
+        #expect(viewModel.step == .invite)
+    }
+
+    @Test func deleteAccountOpensTheAccountsSheetAndKeepClosesIt() {
+        let signingOut = FakeSigningOut()
+        let (viewModel, _) = make(step: .clinic, account: Self.lena, signingOut: signingOut)
+        #expect(!viewModel.isDeletingAccount)
+        viewModel.askToDeleteAccount()
+        #expect(viewModel.isDeletingAccount)
+        viewModel.keepAccount()
+        #expect(!viewModel.isDeletingAccount)
+        #expect(signingOut.signOutCount == 0, "Opening the sheet deletes and signs out nothing")
     }
 
     @Test func step3SendsOnlyFilledRowsAndFlagsBadOnes() async {

@@ -2,7 +2,9 @@ import Foundation
 import Observation
 
 /// Admin sign-up (f2, f3, f4): account, clinic, team. One submission at a time; inline errors under
-/// the field the server named; the pending step survives a relaunch through `OnboardingProgressStoring`.
+/// the field the server named; the pending step survives a relaunch through `OnboardingProgressStoring`. Step 2, where
+/// Sign in also lands an account that never made its clinic, offers Sign out and Delete account, so such an account can
+/// leave or be deleted without creating a clinic (Guideline 5.1.1(v), decisions log 2026-12-28).
 @MainActor
 @Observable
 final class OnboardingViewModel {
@@ -35,6 +37,9 @@ final class OnboardingViewModel {
     private(set) var cityError: String?
     let countries: [Country]
     private(set) var clinicID: UUID?
+    /// Delete account's sheet (MS-164), opened from step 2.
+    var isDeletingAccount = false
+    private(set) var isSigningOut = false
 
     // Step 3
     var invites: [InviteRow] = [InviteRow(), InviteRow()]
@@ -48,6 +53,7 @@ final class OnboardingViewModel {
     private let repository: OnboardingRepository
     private let sessionStore: SessionStore
     private let progress: OnboardingProgressStoring
+    private let signingOut: SigningOut
     private let analytics: Analytics
     private let timeZone: TimeZone
     private let submitGuard = SubmitGuard()
@@ -57,6 +63,7 @@ final class OnboardingViewModel {
         repository: OnboardingRepository,
         sessionStore: SessionStore,
         progress: OnboardingProgressStoring,
+        signingOut: SigningOut,
         analytics: Analytics,
         locale: Locale = .current,
         timeZone: TimeZone = .current,
@@ -68,6 +75,7 @@ final class OnboardingViewModel {
         self.repository = repository
         self.sessionStore = sessionStore
         self.progress = progress
+        self.signingOut = signingOut
         self.analytics = analytics
         self.timeZone = timeZone
         self.step = step
@@ -99,13 +107,14 @@ final class OnboardingViewModel {
         await submitGuard.run {
             generalError = nil
             do {
-                let account = try await auth.signUp(
+                let landing = try await auth.signUp(
                     fullName: fullName.trimmingCharacters(in: .whitespaces),
                     email: email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
                     password: password
                 )
-                sessionStore.didSignUp(account)
-                step = .clinic
+                sessionStore.didSignUp(landing)
+                // An address that already has a clinic signs in there; the root view shows the tabs.
+                if case .needsClinic = landing { step = .clinic }
             } catch {
                 handle(AppError(error))
             }
@@ -119,6 +128,7 @@ final class OnboardingViewModel {
             && !city.trimmingCharacters(in: .whitespaces).isEmpty
             && country != nil
             && !isSubmitting
+            && !isSigningOut
     }
 
     func createClinic() async {
@@ -146,6 +156,26 @@ final class OnboardingViewModel {
                 handle(AppError(error))
             }
         }
+    }
+
+    /// Sign out from step 2: the device is cleared as Account's Sign out clears it, with no confirmation, since there
+    /// is no clinic yet and so no change waiting to sync; the root then shows Sign in, and signing in again with the
+    /// account lands back here. Not while the clinic is being created.
+    func signOut() async {
+        guard !isSigningOut, !isSubmitting else { return }
+        isSigningOut = true
+        progress.setPendingInviteClinicID(nil)
+        await signingOut.signOut()
+    }
+
+    /// Delete account from step 2: the account's own sheet (MS-164), which asks for the password.
+    func askToDeleteAccount() {
+        guard !isSigningOut, !isSubmitting else { return }
+        isDeletingAccount = true
+    }
+
+    func keepAccount() {
+        isDeletingAccount = false
     }
 
     // MARK: - Step 3 · Invite team

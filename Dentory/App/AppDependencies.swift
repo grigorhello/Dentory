@@ -166,7 +166,7 @@ struct AppDependencies: Sendable {
             procedureEventRepository: DemoProcedureEventRepository(byName: byName),
             billingRepository: DemoBillingRepository.launched(),
             inventoryValueRepository: DemoInventoryValueRepository(), accountRepository: DemoAccountRepository(),
-            accountDeletionRepository: DemoAccountDeletionRepository(scope: .launched),
+            accountDeletionRepository: DemoAccountDeletionRepository(scope: .launched, auth: auth),
             teamRepository: DemoTeamRepository(), productFormRepository: DemoProductFormRepository(store: products),
             onboardingRepository: DemoOnboardingRepository(auth: auth), onboardingProgress: progress,
             invitationRepository: DemoInvitationRepository(auth: auth),
@@ -334,7 +334,8 @@ struct AppDependencies: Sendable {
     ) -> OnboardingViewModel {
         OnboardingViewModel(
             auth: auth, repository: onboardingRepository, sessionStore: sessionStore, progress: onboardingProgress,
-            analytics: analytics, locale: locale, startingAt: step, account: account, clinicID: clinicID
+            signingOut: makeDeviceSignOut(sessionStore: sessionStore), analytics: analytics, locale: locale,
+            startingAt: step, account: account, clinicID: clinicID
         )
     }
 }
